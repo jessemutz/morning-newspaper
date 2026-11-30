@@ -798,6 +798,15 @@ def embed_images(book, a: dict) -> str:
     return body
 
 
+def edition_series(day: "datetime | None" = None) -> "tuple[str, str]":
+    """("Morning Paper 2026", "11.29"): one series per year, numbered by month.day, so editions
+    sort by date in a library. The day is the dateline's (KOBO_DATELINE_DATE overrides)."""
+    if day is None:
+        ov = os.environ.get("KOBO_DATELINE_DATE")
+        day = datetime.strptime(ov, "%Y-%m-%d") if ov else datetime.now()
+    return f"Morning Paper {day:%Y}", f"{day:%m.%d}"
+
+
 def build_epub(articles: list[dict]) -> None:
     book = epub.EpubBook()
     book.set_identifier(f"read-later-{int(time.time())}")  # fresh id each build nudges Kobo Sync
@@ -806,6 +815,12 @@ def build_epub(articles: list[dict]) -> None:
     book.add_author(BOOK_AUTHOR)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     book.add_metadata("DC", "description", f"Saved articles digest. Refreshed {stamp}.")
+    series, index = edition_series()
+    book.add_metadata(None, "meta", "", {"name": "calibre:series", "content": series})
+    book.add_metadata(None, "meta", "", {"name": "calibre:series_index", "content": index})
+    book.add_metadata(None, "meta", series, {"property": "belongs-to-collection", "id": "mp-series"})
+    book.add_metadata(None, "meta", "series", {"refines": "#mp-series", "property": "collection-type"})
+    book.add_metadata(None, "meta", index, {"refines": "#mp-series", "property": "group-position"})
 
     cover = generate_cover(articles)
     if cover and cover.exists():

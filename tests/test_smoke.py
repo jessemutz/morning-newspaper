@@ -14,7 +14,8 @@ def test_dry_build_makes_epub(tmp_path):
     r = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "kobo-digest-build.py"), "--dry-build", str(tmp_path)],
         capture_output=True, text=True, cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "KOBO_PAPER_CONFIG": str(tmp_path / "none.json")},
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "KOBO_PAPER_CONFIG": str(tmp_path / "none.json"),
+             "KOBO_DATELINE_DATE": "2026-11-29"},
     )
     assert r.returncode == 0, r.stdout + r.stderr
     epub = tmp_path / "read-later.epub"
@@ -25,7 +26,12 @@ def test_dry_build_makes_epub(tmp_path):
         assert "EPUB/art_0.xhtml" in names and "EPUB/art_1.xhtml" in names
         assert "EPUB/frontpage.xhtml" in names
         body = z.read("EPUB/art_0.xhtml").decode()
+        opf = z.read("EPUB/content.opf").decode()
     assert "Example Article" in body
+    # one series per year, numbered month.day, for Calibre-style and EPUB 3 readers alike
+    assert '<meta name="calibre:series" content="Morning Paper 2026"' in opf
+    assert '<meta name="calibre:series_index" content="11.29"' in opf
+    assert 'property="belongs-to-collection"' in opf and ">11.29</meta>" in opf
 
 
 def test_queue_extracts_kobo_lines():

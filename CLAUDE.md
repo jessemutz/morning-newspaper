@@ -60,7 +60,7 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
 9. `kobo-digest-build.py`: fetch/extract (trafilatura, images on; `broken_reason()` rejects
    HTTP-200 error pages (JS/bot walls, 404 text) and fetched pages under 120 words, so a queued
    spare takes the slot; stored items get the error-page check only: podcast notes are short), build
-   `editions/<edition_title> YYYY-MM-DD.epub`, record `seen.jsonl`, clear queue, prune editions.
+   `editions/<edition_title> YYYY-MM-DD.epub` (series "Morning Paper YYYY", index MM.DD via `edition_series()`), record `seen.jsonl`, clear queue, prune editions.
    Edition order via `_section_key`: `pin_top` (companion `pin_order` 0, behind-the-book 1) → news
    in queue order → `pin_bottom` (sports 0, recommendations 1). Images: `embed_images()` → grayscale
    JPEG ≤1000×1300, min side 200px, ≤6/article; local paths allowed (book covers).
