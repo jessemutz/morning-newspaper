@@ -42,7 +42,19 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    and verified: books Hardcover (`HARDCOVER_API_KEY`, GraphQL `search`, untested) → Open Library →
    Wikipedia; podcasts Apple; film/TV Wikipedia (Apple returns nothing for these); blogs live fetch.
    History in `recommendations.json`, never repeated.
-8. `kobo-digest-build.py`: fetch/extract (trafilatura, images on; `broken_reason()` rejects
+8. `shelves.py` ("From your shelves", `shelves.enabled`): two `pin_bottom` pages a day (order 0.5
+   unread, 0.6 read; sports 0 and recommendations 1 bracket them), alternating book/author by day.
+   Read = CWA "Mark as read" (app.db `book_read_link.read_status = 1`, user `cwa_user` or the one
+   with most marks) + KOReader finished (≥99.5%, title match). Books being read are excluded.
+   Spoilers: `safe_ids()` = books whose blurb spoils nothing unread (in a series: up to the book
+   being read, else up to the next after the last finished); only those descriptions are printed
+   or given to the LLM. Unread pick in a series = that next book, never from a series in progress.
+   `unsourced_names()` rejects a note naming anything not in the facts (one retry, then no note).
+   Facts: metadata.db description/tags/series/cover, Wikipedia (bios; book plot summaries only for
+   read books), Open Library bibliography (`sort=editions`: `sort=new` lists reissues as new).
+   LLM note optional, schema has a `plan` field before `note` (with thinking off the model planned
+   inside the note). Picks remembered 180 days in `shelves.json`; same-day rerun = same picks.
+9. `kobo-digest-build.py`: fetch/extract (trafilatura, images on; `broken_reason()` rejects
    HTTP-200 error pages (JS/bot walls, 404 text) and fetched pages under 120 words, so a queued
    spare takes the slot; stored items get the error-page check only: podcast notes are short), build
    `editions/<edition_title> YYYY-MM-DD.epub`, record `seen.jsonl`, clear queue, prune editions.

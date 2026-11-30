@@ -87,6 +87,9 @@ DEFAULTS = {
     # [{"league": "NHL", "follow": ["Avalanche"]}, {"league": "F1", "follow": ["Max Verstappen", "Ferrari"]}]
     "sports": [],
     "recommendations": {"enabled": True, "per_type": 3},
+    # "From your shelves": one unread and one read book/author from your library a day
+    "shelves": {"enabled": True},
+    "cwa_user": "",                       # CWA user whose "Mark as read" counts; empty = the one with most
 
     # --- Book companion ---------------------------------------------------------------------
     "companion_enabled": True,

@@ -19,6 +19,7 @@ STEPS = [
     ("companion", "book_companion.py"),
     ("sports", "sports.py"),
     ("recommend", "recommend.py"),
+    ("shelves", "shelves.py"),
     ("build", "kobo-digest-build.py"),
 ]
 

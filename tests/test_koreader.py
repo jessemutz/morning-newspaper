@@ -16,7 +16,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
-OURS = ["kobo_config", "koreader_state", "llm", "gather_candidates", "curate", "book_companion", "paper_server", "epub_meta"]
+OURS = ["kobo_config", "koreader_state", "llm", "gather_candidates", "curate", "book_companion", "paper_server", "epub_meta",
+        "recommend", "shelves"]
 
 
 @pytest.fixture
@@ -278,3 +279,104 @@ def test_error_pages_are_not_articles(tmp_path, monkeypatch):
     assert "too short" in b.broken_reason("Home", "<p>Welcome to our site. Sign in.</p>")
     # a long real article that merely mentions such a phrase is kept
     assert b.broken_reason("Why sites say access denied", "<p>access denied</p>" + real * 3) is None
+
+
+def _fake_library(tmp_path):
+    """A tiny metadata.db + CWA app.db: a series read up to #2, an unread author, a read standalone."""
+    import sqlite3
+    lib = tmp_path / "lib"
+    lib.mkdir(exist_ok=True)
+    m = sqlite3.connect(lib / "metadata.db")
+    m.executescript("""
+        CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, path TEXT, has_cover INT,
+                            series_index REAL, pubdate TEXT);
+        CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE books_authors_link (book INT, author INT);
+        CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE books_series_link (book INT, series INT);
+        CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE books_tags_link (book INT, tag INT);
+        CREATE TABLE comments (book INT, text TEXT);
+        INSERT INTO authors VALUES (1, 'Pierce Brown'), (2, 'Brandon Sanderson'), (3, 'Ray Bradbury');
+        INSERT INTO series VALUES (1, 'Red Rising');
+        INSERT INTO books VALUES (1, 'Red Rising', 'a/1', 0, 1, '2014-01-28'),
+            (2, 'Golden Son', 'a/2', 0, 2, '2015-01-06'), (3, 'Morning Star', 'a/3', 0, 3, '2016-02-09'),
+            (4, 'Iron Gold', 'a/4', 0, 4, '2018-01-16'), (5, 'Elantris', 'b/5', 0, 1, '2005-04-21'),
+            (6, 'Fahrenheit 451', 'c/6', 0, 1, '1953-10-19'), (7, 'Morning Paper 2026-11-25', 'p/7', 0, 1, '');
+        INSERT INTO books_authors_link VALUES (1,1),(2,1),(3,1),(4,1),(5,2),(6,3);
+        INSERT INTO books_series_link VALUES (1,1),(2,1),(3,1),(4,1);
+        INSERT INTO comments VALUES (3, '<p>The <b>war</b> ends.</p><p>Or does it?</p>'), (5, '<p>A city falls.</p>');
+    """)
+    m.commit()
+    m.close()
+    a = sqlite3.connect(tmp_path / "app.db")
+    a.executescript("""
+        CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE book_read_link (id INTEGER PRIMARY KEY, book_id INT, user_id INT, read_status INT,
+                                     last_modified TEXT, last_time_started_reading TEXT,
+                                     times_started_reading INT);
+        CREATE TABLE shelf (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE book_shelf_link (id INTEGER PRIMARY KEY, book_id INT, shelf INT, [order] INT);
+        INSERT INTO user VALUES (1, 'admin'), (2, 'Guest');
+        INSERT INTO book_read_link VALUES (1, 2, 1, 1, '', '', 0), (2, 6, 1, 1, '', '', 0),
+                                          (3, 5, 1, 0, '', '', 0), (4, 1, 2, 1, '', '', 0);
+        INSERT INTO shelf VALUES (1, 'Kindle');
+    """)
+    a.commit()
+    a.close()
+
+
+def test_shelves_pages_without_network_or_llm(env, tmp_path, monkeypatch):
+    _fake_library(tmp_path)
+    cfg = json.loads((tmp_path / "config.json").read_text())
+    cfg["cwa_app_db"] = str(tmp_path / "app.db")
+    (tmp_path / "config.json").write_text(json.dumps(cfg))
+    s = env("shelves")
+    books = s.library()
+    assert "Morning Paper 2026-11-25" not in {b["title"] for b in books}  # the paper's own editions
+    done = s.read_ids(books)
+    assert done == {2, 6}  # the admin's marks only; a mark set back to unread does not count
+    cands = {b["title"]: why for _, b, why in s.unread_books(books, done, set(), set())}
+    # Red Rising #1 was never marked but #2 was: #1 is not offered, #3 is next, #4 waits for #3
+    assert "Morning Star" in cands and "next in the series" in cands["Morning Star"]
+    assert "Red Rising" not in cands and "Iron Gold" not in cands
+    assert s._text("<p>The <b>war</b> ends.</p><p>Or does it?</p>") == ["The war ends.", "Or does it?"]
+
+    # no network, no LLM: author pages need a Wikipedia bio, so book pages are used instead
+    monkeypatch.setattr(s, "author_bio", lambda a: None)
+    monkeypatch.setattr(s, "wikipedia", lambda *a: None)
+    monkeypatch.setattr(s, "bibliography", lambda *a, **k: [])
+    monkeypatch.setattr(s.llm, "available", lambda *a, **k: False)
+    assert s.main() == 0
+    arts = {p.name.split("-")[1]: json.loads(p.read_text()) for p in (s.ARTICLES).glob("shelves-*.json")}
+    assert set(arts) == {"unread", "read"}
+    assert all(a["pin_bottom"] and a["title"].startswith("From your shelves: ") for a in arts.values())
+    assert arts["read"]["title"].endswith(("Golden Son", "Fahrenheit 451"))
+    hist = json.loads(s.HISTORY.read_text())
+    assert set(hist) == {"unread", "read"}
+    # a same-day rerun picks the same books again
+    first = {k: a["title"] for k, a in arts.items()}
+    assert s.main() == 0
+    again = {p.name.split("-")[1]: json.loads(p.read_text())["title"] for p in s.ARTICLES.glob("shelves-*.json")}
+    assert again == first
+
+
+def test_shelves_spoiler_rules(env, tmp_path):
+    _fake_library(tmp_path)
+    s = env("shelves")
+    books = s.library()
+    done = {2, 6}  # Red Rising #2 and Fahrenheit 451 read
+    # finished #2: #1-#3 descriptions are safe (#3 is next), #4 would spoil #3
+    assert s.safe_ids(books, done, set()) >= {1, 2, 3, 5, 6} and 4 not in s.safe_ids(books, done, set())
+    # reading #3 right now: nothing from the series is offered (Iron Gold's blurb spoils #3), and
+    # only books up to #3 are safe to describe
+    titles = {b["title"] for _, b, _ in s.unread_books(books, done, {3}, set())}
+    assert "Iron Gold" not in titles and "Morning Star" not in titles and "Elantris" in titles
+    assert 4 not in s.safe_ids(books, done, {3})
+    # nothing in the series read: only #1 is safe
+    assert s.safe_ids(books, {6}, set()) & {1, 2, 3, 4} == {1}
+    # names the model brings from memory are caught; names in the facts are fine
+    facts = "Owned: Foundation, Prelude to Foundation. Wikipedia: Isaac Asimov taught at Boston University."
+    assert s.unsourced_names("Read Prelude to Foundation to meet Hari Seldon and the Mule.", facts) == \
+        ["Hari", "Seldon", "Mule"]
+    assert s.unsourced_names("Asimov taught at Boston University. Start with Foundation.", facts) == []
