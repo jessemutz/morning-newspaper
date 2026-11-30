@@ -37,6 +37,7 @@ from book_companion import author_bio  # noqa: E402
 from recommend import norm, same_title, wikipedia  # noqa: E402
 
 HISTORY = DATA_DIR / "shelves.json"
+SYNOPSES = DATA_DIR / "synopses"  # <book id>.json: written once per read book, kept
 ARTICLES = DATA_DIR / "articles"
 UA = {"User-Agent": "Mozilla/5.0 (compatible; morning-paper/1.0)"}
 REPEAT_AFTER_DAYS = 180
@@ -321,14 +322,20 @@ COMMON = {"I", "You", "Your", "If", "As", "In", "It", "Its", "This", "That", "Th
 
 
 def unsourced_names(note: str, facts: str) -> list[str]:
-    """Capitalised words inside sentences that appear nowhere in the facts (sentence starts and
-    common words aside): names the model brought in from memory."""
+    """Capitalised words that appear nowhere in the facts: names the model brought in from memory.
+    Skipped: the first word of a sentence, common words, and words the facts use in lower case
+    ("Another" at a sentence start after a quote, "Dancer" when the text says "dancer")."""
+    lower = set(re.findall(r"\b[a-z][a-z'’-]*\b", facts))
     out = []
-    for m in re.finditer(r"(?<![.!?:]\s)(?<!^)\b([A-Z][a-z'’]+(?:\s+[A-Z][a-z'’]+)*)", note):
-        for w in m.group(1).split():
-            w = w.rstrip("'’s").rstrip("'’") or w
-            if w not in COMMON and w not in facts and w not in out:
-                out.append(w)
+    for sent in re.split(r"(?<=[.!?:;])[\"”’)]*\s+|\n+", note):
+        words = re.findall(r"[A-Za-z][A-Za-z'’-]*", sent)
+        for w in words[1:]:
+            if not w[0].isupper():
+                continue
+            w = re.sub(r"['’]s?$", "", w)
+            if w in COMMON or w in facts or w.lower() in lower or w in out:
+                continue
+            out.append(w)
     return out
 
 
@@ -341,6 +348,174 @@ def now_reading() -> str:
         cur = ks.currently_reading(days=60)
         _NOW = "; ".join(f"{b.get('title')} by {b.get('authors')}" for b in cur[:2])
     return _NOW
+
+
+# --- synopses of books you have read ---------------------------------------------------------------
+# To help you remember a book read years ago: the whole story, ending included (you have read it).
+# Sources, best first: your own reading companion's story so far (books finished in KOReader),
+# Wikipedia's plot summary (or for nonfiction its themes/summary sections), else the book's own
+# text, summarised in chunks. The LLM writes from the source only; the result is cached.
+
+PLOT = re.compile(r"plot|synopsis|summary|story|premise|contents|overview|themes|workflow|argument", re.I)
+STOP = re.compile(r"reception|references|notes|external links|see also|further reading|adaptation|"
+                  r"publication|awards|legacy|film|television", re.I)
+
+
+def wiki_source(b: dict) -> "tuple[str, str] | None":
+    """(text, page url) of the plot-like sections of the book's Wikipedia article."""
+    author = b["authors"][0] if b["authors"] else ""
+    main = b["title"].split(":")[0].strip()
+    hit = wikipedia(main, f"{author} novel") or wikipedia(main, f"{author} book")
+    if not hit or not re.search(r"novel|book|memoir|non-?fiction|collection|story|novella",
+                                f"{hit['desc']} {hit['extract'][:300]}", re.I):
+        return None
+    try:
+        r = requests.get("https://en.wikipedia.org/w/api.php", headers=UA, timeout=20, params={
+            "action": "query", "prop": "extracts", "explaintext": 1, "exsectionformat": "wiki",
+            "redirects": 1, "format": "json", "titles": hit["title"]})
+        page = next(iter(r.json()["query"]["pages"].values()))
+        text = page.get("extract") or ""
+    except (requests.RequestException, ValueError, KeyError, StopIteration):
+        return None
+    if author and author.split()[-1].lower() not in text[:3000].lower():
+        return None  # a different book with the same title
+    keep, on, level = [], False, 0
+    for part in re.split(r"(?m)^(=+ ?[^=\n]+? ?=+)\s*$", text):
+        m = re.match(r"(=+) ?([^=]+?) ?=+$", part.strip())
+        if m:
+            lv = len(m.group(1))
+            if on and lv <= level:
+                on = False
+            if not on and PLOT.search(m.group(2)) and not STOP.search(m.group(2)):
+                on, level = True, lv
+            if on:
+                keep.append(f"\n{m.group(2)}:")
+        elif on:
+            keep.append(part.strip())
+    plot = "\n".join(k for k in keep if k).strip()
+    if len(plot) < 400:
+        return None
+    url = "https://en.wikipedia.org/wiki/" + hit["title"].replace(" ", "_")
+    return plot[:30000], url
+
+
+def companion_source(b: dict) -> "str | None":
+    """The story so far your reading companion wrote, if you finished the book in KOReader."""
+    from book_companion import load_state as companion_state
+    for md5, st in ks.load_state().items():
+        if (st.get("percent") or 0) >= 0.9 and same_title(b["title"], st.get("title") or ""):
+            c = companion_state(md5)
+            if c.get("story_so_far") and c.get("covered_pct", 0) >= 0.85:
+                return c["story_so_far"]
+    return None
+
+
+def text_source(b: dict) -> "str | None":
+    """A running summary of the whole book from its EPUB (one LLM call per chunk)."""
+    from book_companion import book_text, chunks, fold
+    path = next((x["path"] for x in ks.library_books() if x["id"] == b["id"] and x["format"] == "EPUB"), None)
+    if not path:
+        return None
+    text = book_text(path)
+    if len(text) < 2000:
+        return None
+    parts = chunks(text, int(CFG["companion_max_chars"]))
+    if len(parts) > 12:
+        log(f"'{b['title']}' is too long to summarise from its text ({len(parts)} chunks)")
+        return None
+    summary = ""
+    for i, part in enumerate(parts, 1):
+        log(f"summarising '{b['title']}' from its text: part {i}/{len(parts)}")
+        summary = fold(summary, part, b["title"])
+    return summary
+
+
+PERSON = {"type": "object", "properties": {"name": {"type": "string"}, "note": {"type": "string"}},
+          "required": ["name", "note"]}
+SYN_SCHEMA = {"type": "object", "properties": {
+    "plan": {"type": "string"},
+    "kind": {"type": "string", "enum": ["fiction", "nonfiction"]},
+    "synopsis": {"type": "array", "items": {"type": "string"}},
+    "short": {"type": "string"},
+    "people": {"type": "array", "items": PERSON},
+}, "required": ["plan", "kind", "synopsis", "short", "people"]}
+
+
+def write_synopsis(b: dict, source: str) -> "dict | None":
+    prompt = (
+        f"The reader finished '{b['title']}' by {', '.join(b['authors']) or 'unknown'} a while ago and "
+        "wants to remember it. From the SOURCE below only (add nothing from memory):\n"
+        "synopsis: 3-5 short paragraphs telling the whole book from beginning to end, ending "
+        "included (spoilers are wanted). Nonfiction: the argument, its key ideas and the advice.\n"
+        "short: the same in two sentences.\n"
+        "people: up to 8 main characters (nonfiction: people or key concepts), one line each.\n"
+        "Put any planning in \"plan\" (one sentence).\n\nSOURCE:\n" + source)
+    msgs = [{"role": "user", "content": prompt}]
+    for _ in range(2):
+        try:
+            out = llm.chat_json(msgs, SYN_SCHEMA, task="write", think=False, max_tokens=6000, temperature=0.3)
+        except Exception as ex:
+            log(f"no synopsis for '{b['title']}': {type(ex).__name__}: {str(ex)[:120]}")
+            return None
+        body = " ".join(out.get("synopsis") or []) + " " + " ".join(p["name"] + " " + p["note"] for p in out.get("people") or [])
+        extra = unsourced_names(body, prompt)
+        if not extra and out.get("synopsis"):
+            return out
+        log(f"synopsis of '{b['title']}' named {', '.join(extra[:6])}: not in the source; asking again")
+        msgs = [*msgs[:1], {"role": "assistant", "content": json.dumps(out)},
+                {"role": "user", "content": f"Rewrite it without {', '.join(extra)}: use only names in the SOURCE."}]
+    return None
+
+
+def synopsis(b: dict, llm_up: bool, deep: bool = True) -> "dict | None":
+    """{"synopsis": [paragraphs], "short", "people", "kind", "credit", "url"} for a read book.
+    deep=False never reads the book text (used for the short entries on author pages)."""
+    cache = SYNOPSES / f"{b['id']}.json"
+    try:
+        got = json.loads(cache.read_text())
+        if same_title(got.get("title", ""), b["title"]):
+            return got
+    except (OSError, ValueError):
+        pass
+    src, credit, url = companion_source(b), "From your reading companion&rsquo;s notes", ""
+    if not src:
+        w = wiki_source(b)
+        if w:
+            src, url = w
+            credit = "Based on Wikipedia"
+    if not src and deep and llm_up:
+        try:
+            src, credit = text_source(b), "Summarised from the book itself"
+        except Exception as ex:
+            log(f"could not read '{b['title']}': {type(ex).__name__}: {str(ex)[:120]}")
+            src = None
+    if not src:
+        return None
+    if not llm_up:  # print Wikipedia's own words, trimmed; the LLM version comes another day
+        if not url:
+            return None
+        paras = [p for p in src.split("\n") if p.strip() and not p.endswith(":")]
+        out, n = [], 0
+        for p in paras:
+            out.append(p)
+            n += len(p.split())
+            if n > 350:
+                break
+        return {"synopsis": out, "short": " ".join(re.split(r"(?<=[.!?])\s+", out[0])[:2]),
+                "people": [], "kind": "", "credit": "From Wikipedia", "url": url}
+    res = write_synopsis(b, src)
+    if not res:
+        return synopsis(b, False) if url else None  # Wikipedia's own words, not cached
+    res = {**res, "credit": credit, "url": url, "title": b["title"]}
+    tags = " ".join(b["tags"]).lower()
+    if re.search(r"non-?fiction|self-help|personal development|business|biography|history|theology", tags):
+        res["kind"] = "nonfiction"
+    elif re.search(r"fiction|fantasy|novel|classics|dystopian|horror|thriller|mystery", tags):
+        res["kind"] = "fiction"  # the library's tags beat the model's guess
+    res.pop("plan", None)
+    SYNOPSES.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(res, indent=1, ensure_ascii=False))
+    return res
 
 
 # --- pages ---------------------------------------------------------------------------------------
@@ -369,22 +544,27 @@ def book_page(b: dict, why: str, side: str, books: list[dict], done: set, llm_up
     if why:
         parts.append(f"<p>{why}</p>")
     desc = _text(b["desc"])
-    wiki = None
-    if side == "read":  # a plot summary is fine for a book you have finished
-        wiki = wikipedia(b["title"], f"{b['authors'][0] if b['authors'] else ''} novel book")
-        if wiki and not re.search(r"novel|book|memoir|non-?fiction|collection|series|story", f"{wiki['desc']} {wiki['extract'][:300]}", re.I):
-            wiki = None
+    syn = synopsis(b, llm_up) if side == "read" else None  # spoilers are fine: you have read it
+    if syn:
+        fiction = syn.get("kind") != "nonfiction"
+        parts.append(f"<h2>{'The story, start to finish' if fiction else 'The book in brief'}</h2>"
+                     + "".join(f"<p>{e(p)}</p>" for p in syn["synopsis"])
+                     + f"<p style='color:#333'>{syn['credit']}</p>")
+        if syn.get("people"):
+            parts.append(f"<h2>{'Who&rsquo;s who' if fiction else 'Key people and ideas'}</h2>" + "<ul>" + "".join(
+                f"<li><b>{e(p['name'])}</b>: {e(p['note'])}</li>" for p in syn["people"]) + "</ul>")
     if llm_up:
         facts = (f"Book: {b['title']} by {', '.join(b['authors'])}" + (f" ({_series_label(b)})" if b["series"] else "")
                  + f"\nTags: {', '.join(b['tags'])}\nDescription: {' '.join(desc)}"
-                 + (f"\nWikipedia: {wiki['extract']}" if wiki else ""))
+                 + (f"\nSynopsis: {' '.join(syn['synopsis'])}" if syn else ""))
         note = llm_note(f"{side}-book", facts)
         if note:
             parts.append(f"<h2>{'Why it, why now' if side == 'unread' else 'A second look'}</h2><p>{e(note)}</p>")
-    if desc:
+    if desc and not (syn and side == "read"):
         parts.append("<h2>From the book&rsquo;s description</h2>" + "".join(f"<p>{e(p)}</p>" for p in desc))
-    if wiki and wiki.get("extract"):
-        parts.append(f"<h2>About the book</h2><p>{e(wiki['extract'])}</p><p style='color:#333'>From Wikipedia</p>")
+    elif side == "read" and not syn:
+        parts.append("<p><em>No synopsis found for this one (not on Wikipedia, and the book text "
+                     "could not be summarised today).</em></p>")
     parts.append(_tags(b))
     if b["series"]:
         rest = [x for x in books if x["series"] == b["series"] and x["id"] != b["id"]]
@@ -397,7 +577,7 @@ def book_page(b: dict, why: str, side: str, books: list[dict], done: set, llm_up
     if side == "unread" and b["id"] not in shelf_ids() and CFG.get("cwa_app_db"):
         parts.append(f"<p><em>Want it on the Kindle? Add it to the &ldquo;{e(CFG['kindle_shelf'])}&rdquo; "
                      "shelf in Calibre-Web and it arrives with the next sync.</em></p>")
-    teaser = html.unescape(re.sub(r"<[^>]+>", "", why)) or " ".join(
+    teaser = (syn or {}).get("short") or html.unescape(re.sub(r"<[^>]+>", "", why)) or " ".join(
         re.split(r"(?<=[.!?])\s+", desc[0])[:2] if desc else [])
     return {"title": b["title"], "image": b["cover"], "html": "".join(p for p in parts if p),
             "teaser": teaser, "key": f"book:{b['id']}"}
@@ -429,6 +609,14 @@ def author_page(a: str, side: str, books: list[dict], done: set, llm_up: bool,
             parts.append(f"<h2>{'Where to start' if side == 'unread' else 'Why they matter to you'}</h2><p>{e(note)}</p>")
     parts.append(f"<h2>About {e(a)}</h2><p>{e(bio['text'])}</p><p style='color:#333'>From Wikipedia</p>")
     parts.append("<h2>On your shelves</h2>" + _book_list(mine, done))
+    if side == "read":
+        briefs = []
+        for b in [b for b in mine if b["id"] in done][:3]:
+            syn = synopsis(b, llm_up, deep=False)
+            if syn and syn.get("short"):
+                briefs.append(f"<p><b>{e(b['title'])}</b>: {e(syn['short'])}</p>")
+        if briefs:
+            parts.append("<h2>What you read, in brief</h2>" + "".join(briefs))
     if bib:
         parts.append("<h2>Also by " + e(a) + "</h2><ul>" + "".join(
             f"<li><b>{e(w['title'])}</b>{' (' + str(w['year']) + ')' if w.get('year') else ''}</li>" for w in bib)

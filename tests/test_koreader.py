@@ -380,3 +380,35 @@ def test_shelves_spoiler_rules(env, tmp_path):
     assert s.unsourced_names("Read Prelude to Foundation to meet Hari Seldon and the Mule.", facts) == \
         ["Hari", "Seldon", "Mule"]
     assert s.unsourced_names("Asimov taught at Boston University. Start with Foundation.", facts) == []
+
+
+def test_shelves_read_book_synopsis(env, tmp_path, monkeypatch):
+    _fake_library(tmp_path)
+    s = env("shelves")
+    b = next(x for x in s.library() if x["title"] == "Fahrenheit 451")
+    plot = "Guy Montag is a fireman who burns books.\nHe meets Clarisse and begins to doubt.\n" * 20
+    monkeypatch.setattr(s, "companion_source", lambda b: None)
+    monkeypatch.setattr(s, "wiki_source", lambda b: (plot, "https://en.wikipedia.org/wiki/Fahrenheit_451"))
+    monkeypatch.setattr(s, "author_bio", lambda a: None)
+    monkeypatch.setattr(s, "wikipedia", lambda *a: None)
+    # no LLM: Wikipedia's own words, trimmed, and not cached
+    syn = s.synopsis(b, llm_up=False)
+    assert syn["credit"] == "From Wikipedia" and syn["synopsis"][0].startswith("Guy Montag")
+    assert not (s.SYNOPSES / f"{b['id']}.json").exists()
+    # with the LLM: a name not in the source triggers one rewrite; the result is cached
+    calls = []
+
+    def fake_chat(msgs, *a, **k):
+        calls.append(msgs)
+        who = "Beatty" if len(calls) == 1 else "Clarisse"
+        return {"plan": "p", "kind": "fiction", "synopsis": [f"Montag burns books until {who} changes him."],
+                "short": "A fireman learns to read.", "people": [{"name": "Montag", "note": "a fireman"}]}
+    monkeypatch.setattr(s.llm, "chat_json", fake_chat)
+    syn = s.synopsis(b, llm_up=True)
+    assert len(calls) == 2 and "Clarisse" in syn["synopsis"][0] and "plan" not in syn
+    assert syn["credit"] == "Based on Wikipedia"
+    assert s.synopsis(b, llm_up=True) == syn and len(calls) == 2  # served from the cache
+    page = s.book_page(b, "", "read", s.library(), {b["id"]}, False)
+    assert "A fireman learns to read." == page["teaser"] and "From the book&rsquo;s description" not in page["html"]
+    # capitalised words the facts use in lower case are not names
+    assert s.unsourced_names("He was a fireman. Then the Fireman ran.", "a fireman burns") == []

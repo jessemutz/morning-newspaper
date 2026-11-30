@@ -52,6 +52,9 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    `unsourced_names()` rejects a note naming anything not in the facts (one retry, then no note).
    Facts: metadata.db description/tags/series/cover, Wikipedia (bios; book plot summaries only for
    read books), Open Library bibliography (`sort=editions`: `sort=new` lists reissues as new).
+   Read-book pages open with a full synopsis (ending included), cached forever in `synopses/<id>.json`:
+   source = companion `story_so_far` (finished in KOReader) → Wikipedia plot/summary sections →
+   the EPUB folded in chunks (≤12; never for author-page briefs). No LLM = Wikipedia's text, uncached.
    LLM note optional, schema has a `plan` field before `note` (with thinking off the model planned
    inside the note). Picks remembered 180 days in `shelves.json`; same-day rerun = same picks.
 9. `kobo-digest-build.py`: fetch/extract (trafilatura, images on; `broken_reason()` rejects
