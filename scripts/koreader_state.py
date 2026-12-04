@@ -86,6 +86,18 @@ def record_snapshot(snap: dict, now: "datetime | None" = None) -> dict:
     return state
 
 
+BOOK_EXTS = (".epub", ".kepub", ".pdf", ".mobi", ".azw", ".azw3", ".fb2", ".djvu", ".cbz", ".docx")
+
+
+def is_book(b: dict) -> bool:
+    """False for files KOReader opened that are not books: its own highlight exports
+    (koreader/clipboard/*.md, .txt), notes, logs. Entries without a path are kept."""
+    path = (b.get("file") or "").lower()
+    if not path:
+        return True
+    return "/koreader/" not in path and path.endswith(BOOK_EXTS)
+
+
 def currently_reading(days: int = 30, now: "datetime | None" = None) -> list[dict]:
     """Books touched in the last `days` days and not finished, most recent first."""
     now = now or datetime.now(timezone.utc)
@@ -95,6 +107,8 @@ def currently_reading(days: int = 30, now: "datetime | None" = None) -> list[dic
     for md5, b in load_state().items():
         if (b.get("title") or "").lower().startswith(paper):
             continue  # the paper's own editions are not books you are reading
+        if not is_book(b):
+            continue
         if b.get("updated", 0) >= cutoff and (b.get("percent") or 0) < 0.995:
             out.append({"md5": md5, **b})
     return sorted(out, key=lambda b: b["updated"], reverse=True)

@@ -181,6 +181,19 @@ ERROR_PAGE = re.compile(
     re.I)
 MIN_ARTICLE_WORDS = 120
 
+# Paid-only posts serve a free preview that extracts as a clean but truncated article.
+# Substack marks them "audience":"only_paid" (or "founding"); news sites mark the page
+# isAccessibleForFree: false in their JSON-LD.
+PAYWALL = re.compile(
+    r'"audience"\s*:\s*"(?:only_paid|founding)"'
+    r'|"isAccessibleForFree"\s*:\s*"?false', re.I)
+
+
+def paywalled(raw_html: str, html: str) -> bool:
+    """True if the page says it is paid-only and we got only a preview of it. Long
+    extractions are kept: some sites send the full text despite the marker."""
+    return bool(PAYWALL.search(raw_html or "")) and _text_words(html) < 1000
+
 
 def broken_reason(title: str, html: str, min_words: int = MIN_ARTICLE_WORDS) -> "str | None":
     """Why a fetched page is not a readable article, or None if it looks fine.
@@ -223,6 +236,8 @@ def extract_article(url: str) -> dict:
     bad = broken_reason(title, html)
     if bad:
         raise ArticleFailure(bad)
+    if paywalled(downloaded, html):
+        raise ArticleFailure(f"paywalled (preview only, {_text_words(html)} words)")
     guessed = (getattr(meta, "date", None) if meta else None)
     declared = _declared_date(downloaded)
     date = declared or guessed or datetime.now(timezone.utc).strftime("%Y-%m-%d")

@@ -62,6 +62,18 @@ def test_snapshot_state_and_currently_reading(env):
     assert ks.HISTORY.read_text().count("\n") == 2
 
 
+def test_currently_reading_skips_non_books(env):
+    ks = env("koreader_state")
+    t = int(datetime.now(timezone.utc).timestamp())
+    ks.record_snapshot({"books": [
+        {"md5": "a", "title": "Advent", "percent": 0.3, "updated": t,
+         "file": "/mnt/us/documents/Books/Advent.epub"},
+        {"md5": "b", "title": "2026-12-01-12-18-18 all-books", "percent": 0.1, "updated": t,
+         "file": "/mnt/us/koreader/clipboard/2026-12-01-12-18-18 all-books.md"},
+        {"md5": "c", "title": "notes", "percent": 0.1, "updated": t, "file": "/mnt/us/documents/notes.txt"}]})
+    assert [b["title"] for b in ks.currently_reading()] == ["Advent"]
+
+
 def test_slice_text_stops_before_position(env):
     bc = env("book_companion")
     text = "\n\n".join(f"Paragraph {i} " + "x" * 90 for i in range(100))
@@ -279,6 +291,11 @@ def test_error_pages_are_not_articles(tmp_path, monkeypatch):
     assert "too short" in b.broken_reason("Home", "<p>Welcome to our site. Sign in.</p>")
     # a long real article that merely mentions such a phrase is kept
     assert b.broken_reason("Why sites say access denied", "<p>access denied</p>" + real * 3) is None
+    preview = "<p>" + "word " * 400 + "</p>"
+    assert b.paywalled('{"audience":"only_paid","title":"x"}', preview)
+    assert b.paywalled('{"isAccessibleForFree": false}', preview)
+    assert not b.paywalled('{"audience":"everyone"}', preview)
+    assert not b.paywalled('{"audience":"only_paid"}', "<p>" + "word " * 1500 + "</p>")
 
 
 def _fake_library(tmp_path):

@@ -9,6 +9,8 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
 1. `fetch_fonts.py`: downloads UnifrakturMaguntia (blackletter masthead) + PT Serif into `<data_dir>/fonts` if missing.
 2. `kobo-interests.py`: builds `interests.json` (REGENERATED every run; users edit `config.json`, never this).
    `koreader_reading()` reads `reading/state.json`; current books get `spoiler_sensitive: true`.
+   `currently_reading()` skips non-books by path (`is_book()`: KOReader's clipboard highlight exports
+   `koreader/clipboard/*.md|.txt` once became "Your reading: … all-books" pages).
    Inputs: `books_reading` (+ their authors; the paper's own editions are skipped), `topics`
    (config; no `genres` any more), `own_media` (`media_dirs` recent additions, dated by newest
    file inside: folder mtimes were bulk-touched). Empty inputs give their
@@ -58,7 +60,8 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    LLM note optional, schema has a `plan` field before `note` (with thinking off the model planned
    inside the note). Picks remembered 180 days in `shelves.json`; same-day rerun = same picks.
 9. `kobo-digest-build.py`: fetch/extract (trafilatura, images on; `broken_reason()` rejects
-   HTTP-200 error pages (JS/bot walls, 404 text) and fetched pages under 120 words, so a queued
+   HTTP-200 error pages (JS/bot walls, 404 text) and fetched pages under 120 words, `paywalled()` rejects
+   paid-only previews (Substack `"audience":"only_paid"`, JSON-LD `isAccessibleForFree: false`, <1000 words), so a queued
    spare takes the slot; stored items get the error-page check only: podcast notes are short), build
    `editions/<edition_title> YYYY-MM-DD.epub` (series "Morning Paper YYYY", index MM.DD via `edition_series()`), record `seen.jsonl`, clear queue, prune editions.
    Edition order via `_section_key`: `pin_top` (companion `pin_order` 0, behind-the-book 1) → news
