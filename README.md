@@ -85,8 +85,23 @@ waits a day. The next day's companion covers both days.
    interviews and the author on the book's inspiration. The LLM reads each one alongside your
    story so far and drops anything that could reveal more than you have read. Study-guide, wiki
    and forum sites are never used.
-2. **The news**, curated as above.
-3. **Sports** (`sports.py`): for each team, the last result, the next game with TV listings,
+2. **Briefings** (`briefings.py`): a page per section (local news, national, business…) with a
+   few stories from your feeds, each summarised in 2-3 sentences. Stories that several outlets
+   carry appear once, and a story is never repeated on later days. Every story has a QR code:
+   scan it to read the full article on your phone. With the KOReader plugin, tapping a headline
+   (or any web link in any book) offers **Full article in tomorrow's paper**.
+   ```json
+   "briefings": [
+     {"name": "Colorado Springs", "count": 6, "focus": "news from Colorado Springs and the Pikes Peak region",
+      "feeds": ["https://gazette.com/feed/", "https://krdo.com/news/local-news/feed/"]}
+   ],
+   "weather": {"zip": "80903"}
+   ```
+   `weather` puts today's forecast and any alerts (US National Weather Service) under the front
+   page dateline; give a zip code, or `lat` and `lon`. `"qr_codes": true` (the default) also puts
+   a QR code at the top of every article.
+3. **The news**, curated as above.
+4. **Sports** (`sports.py`): for each team, the last result, the next game with TV listings,
    record and standing, and headlines that name your teams. For F1: the last race's podium, your
    drivers' finishes, standings, the next race, and headlines. Data comes from ESPN's public API
    and Jolpica (Ergast); no keys needed.
@@ -99,7 +114,7 @@ waits a day. The next day's companion covers both days.
    Built-in leagues: NHL, NFL, NBA, WNBA, MLB, MLS, EPL, La Liga, Serie A, Bundesliga, Champions
    League, NWSL, NCAAF, NCAAM, NCAAW, F1. Any other ESPN league works with
    `"espn": "<sport>/<league>"`. A constructor in `follow` covers both of its drivers.
-4. **Recommendations** (`recommend.py`): books, podcasts, movies & TV, and blogs, based on what you
+5. **Recommendations** (`recommend.py`): books, podcasts, movies & TV, and blogs, based on what you
    read, listen to and follow. Every pick is checked against a real catalogue (Hardcover if
    `HARDCOVER_API_KEY` is set, Open Library, Wikipedia, Apple Podcasts, or the site itself)
    and dropped if it can't be found. Picks are never repeated, never include sequels of books

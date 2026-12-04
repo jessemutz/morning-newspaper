@@ -39,6 +39,16 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    leagues (`LEAGUES` map; `"espn": "sport/league"` override), Jolpica/Ergast for F1 + ESPN F1 news.
    Name matching is substring of follow-in-name; abbreviations only by exact match (the "LA" in
    "avalanche" bug).
+6b. `briefings.py`: config `briefings: [{"name","feeds","count","focus"}]` → one `pin_top` page per
+   section (`pin_order` 2, 3, … after the companion). Feed items ≤ `briefing_max_age_hours`, not in
+   `briefings_seen.json` before today, not used by an earlier section this run (`taken`; earlier
+   headlines also go in the prompt since outlets word stories differently). LLM call 1 picks/groups
+   (prompt insists one event per group: it once merged unrelated stories), call 2 summarises with
+   one REQUIRED key per story (with a free-length array the model wrote one summary and stopped).
+   Stub descriptions → page fetched for summary input. Feed footers ("The post … appeared first on")
+   stripped. Each story carries `<span data-qr="URL">`, which the build turns into a QR PNG.
+6c. `weather.py`: `weather: {"zip"}` (zippopotam.us, cached `weather_location.json`) or `lat`/`lon` →
+   NWS forecast + alerts → `weather-YYYY-MM-DD.json` → a line under the front-page dateline.
 7. `recommend.py`: LLM (thinking OFF; with thinking it burned the token budget and returned
    nothing) suggests books/podcasts/screen/blogs; each routed by its own `kind` (model misfiles)
    and verified: books Hardcover (`HARDCOVER_API_KEY`, GraphQL `search`, untested) → Open Library →
@@ -64,7 +74,10 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    paid-only previews (Substack `"audience":"only_paid"`, JSON-LD `isAccessibleForFree: false`, <1000 words), so a queued
    spare takes the slot; stored items get the error-page check only: podcast notes are short), build
    `editions/<edition_title> YYYY-MM-DD.epub` (series "Morning Paper YYYY", index MM.DD via `edition_series()`), record `seen.jsonl`, clear queue, prune editions.
-   Edition order via `_section_key`: `pin_top` (companion `pin_order` 0, behind-the-book 1) → news
+   `requested.txt` (Kindle link-menu requests) is stored first, bypasses the stale filter and is not
+   counted in `articles_per_edition`. QR codes: `_epub_qr()` (segno, 1-bit PNG, not the JPEG path);
+   `qr_codes` also puts one in every article header.
+   Edition order via `_section_key`: `pin_top` (companion `pin_order` 0, behind-the-book 1, briefings 2+) → news
    in queue order → `pin_bottom` (sports 0, recommendations 1). Images: `embed_images()` → grayscale
    JPEG ≤1000×1300, min side 200px, ≤6/article; local paths allowed (book covers).
 
@@ -74,7 +87,8 @@ front-page text instead of the first sentences of `html`. `edition.txt` = "N YYY
 rebuilds keep the issue number.
 
 ## Delivery
-- `scripts/paper_server.py` (stdlib, needs `PAPER_TOKEN`): `POST /api/progress`, `GET /api/manifest`,
+- `scripts/paper_server.py` (stdlib, needs `PAPER_TOKEN`): `POST /api/progress` (may carry
+  `requests: [url]`), `POST /api/request {url}` → `requested.txt`, `GET /api/manifest`,
   `GET /files/edition/<urlquoted name>`, `GET /files/book/<id>` (CWA shelf `kindle_shelf`), `/health`.
   Manifest URLs MUST be URL-quoted (KOReader sends raw spaces → broken request; that bug happened).
   Shelf books are sent as rewritten copies (`epub_meta.py`, cached in `<data_dir>/bookcache/`):
@@ -82,7 +96,8 @@ rebuilds keep the issue number.
   the EPUB file. `find_book_file` also md5-matches these copies.
 - `koreader/morningpaper.koplugin/main.lua`: snapshot progress on close/suspend → outbox; on
   wake/Wi-Fi (≥2h apart) flush + download manifest items to `<home>/<edition_title>/` and `Books/`,
-  prune old editions. Books: a changed library copy replaces the file in place (same path,
+  prune old editions. Link menu (`addToExternalLinkDialog`): "Full article in tomorrow's paper" →
+  outbox `requests`, flushed now if online. Books: a changed library copy replaces the file in place (same path,
   keeps progress); a book deleted on the device stays deleted only if its record is `verified`;
   downloads retry 3×. Menu: Status, Check connection, Open latest edition, Sync now, Re-download library books, auto-sync
   toggle, Wi-Fi-on-wake, Server URL, Token. All entry points wrapped by `guard()` (a Lua error in a

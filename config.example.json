@@ -44,6 +44,33 @@
       ]
     }
   ],
+  "briefings": [
+    {
+      "name": "Colorado Springs",
+      "count": 6,
+      "focus": "news from Colorado Springs and the Pikes Peak region; statewide Colorado news only when it matters to people there",
+      "feeds": [
+        "https://gazette.com/feed/",
+        "https://krdo.com/news/local-news/feed/",
+        "https://www.koaa.com/news/local-news.rss",
+        "https://coloradosun.com/feed/",
+        "https://www.cpr.org/feed/"
+      ]
+    },
+    {
+      "name": "Business",
+      "count": 5,
+      "focus": "US business, economy, jobs and consumer news for an American reader",
+      "feeds": [
+        "https://feeds.npr.org/1006/rss.xml",
+        "https://feeds.bbci.co.uk/news/business/rss.xml",
+        "https://www.cnbc.com/id/10001147/device/rss/rss.html"
+      ]
+    }
+  ],
+  "weather": {
+    "zip": "80903"
+  },
   "recommendations": {
     "enabled": true,
     "per_type": 3

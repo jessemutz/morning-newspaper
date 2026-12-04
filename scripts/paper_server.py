@@ -2,6 +2,8 @@
 """HTTP endpoint for the KOReader plugin (koreader/morningpaper.koplugin).
 
   POST /api/progress        reading snapshot from the Kindle -> reading/state.json
+                            (its optional "requests": [url, ...] are handled as below)
+  POST /api/request         {"url": ...}: "Full article in tomorrow's paper" -> requested.txt
   GET  /api/manifest        today's and recent editions + books on the CWA "Kindle" shelf
   GET  /files/edition/NAME  an edition EPUB
   GET  /files/book/ID       a shelf book EPUB
@@ -15,6 +17,7 @@ import hmac
 import json
 import os
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -25,6 +28,8 @@ import koreader_state as ks  # noqa: E402
 import epub_meta  # noqa: E402
 
 EDITIONS = DATA_DIR / "editions"
+REQUESTED = DATA_DIR / "requested.txt"
+_REQ_LOCK = threading.Lock()
 TOKEN = os.environ.get("PAPER_TOKEN", "")
 _SHA_CACHE: dict = {}
 
@@ -70,6 +75,23 @@ def manifest() -> dict:
                       "sha256": sha256(path), "url": f"/files/book/{b['id']}"})
     return {"edition_prefix": CFG["edition_title"], "keep_editions": int(CFG["editions_keep"]),
             "items": items}
+
+
+def add_requests(urls) -> int:
+    """Append web links the reader asked to get in full; the next build includes them."""
+    good = [u.strip() for u in (urls or []) if isinstance(u, str)
+            and u.strip().startswith(("http://", "https://")) and len(u.strip()) <= 2000
+            and not any(c in u.strip() for c in "\r\n")]
+    if not good:
+        return 0
+    with _REQ_LOCK:
+        have = set(REQUESTED.read_text().split()) if REQUESTED.exists() else set()
+        new = [u for u in dict.fromkeys(good) if u not in have]
+        if new:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            with REQUESTED.open("a") as f:
+                f.writelines(u + "\n" for u in new)
+    return len(new)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         if not self._authed():
             return
-        if self.path != "/api/progress":
+        if self.path not in ("/api/progress", "/api/request"):
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0 or n > 2_000_000:
@@ -134,8 +156,13 @@ class Handler(BaseHTTPRequestHandler):
             snap = json.loads(self.rfile.read(n))
         except ValueError:
             return self._send(400, {"error": "bad json"})
-        state = ks.record_snapshot(snap)
-        self._send(200, {"ok": True, "books": len(state)})
+        if not isinstance(snap, dict):
+            return self._send(400, {"error": "bad json"})
+        if self.path == "/api/request":
+            return self._send(200, {"ok": True, "added": add_requests([snap.get("url")])})
+        added = add_requests(snap.get("requests"))
+        state = ks.record_snapshot(snap) if snap.get("books") or snap.get("stats") else ks.load_state()
+        self._send(200, {"ok": True, "books": len(state), "requests": added})
 
     def log_message(self, fmt, *args):
         sys.stderr.write(f"{self.address_string()} {fmt % args}\n")

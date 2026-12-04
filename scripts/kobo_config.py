@@ -87,6 +87,14 @@ DEFAULTS = {
     # [{"league": "NHL", "follow": ["Avalanche"]}, {"league": "F1", "follow": ["Max Verstappen", "Ferrari"]}]
     "sports": [],
     "recommendations": {"enabled": True, "per_type": 3},
+    # Briefing pages near the front: a few summarised headlines per section, each with a QR code.
+    # [{"name": "Colorado Springs", "feeds": [...], "count": 6, "focus": "local news ..."}, ...]
+    "briefings": [],
+    "briefing_max_age_hours": 36,
+    # Front-page forecast from the US National Weather Service: {"zip": "80920"} or
+    # {"name": "...", "lat": .., "lon": ..}; "name" (optional) is the label on the page
+    "weather": {},
+    "qr_codes": True,                     # QR code to each full article's source, for reading on a phone
     # "From your shelves": one unread and one read book/author from your library a day
     "shelves": {"enabled": True},
     "cwa_user": "",                       # CWA user whose "Mark as read" counts; empty = the one with most

@@ -5,6 +5,8 @@ Morning Paper: syncs a KOReader device with a morning-paper server (scripts/pape
     reading statistics) into a local outbox; send it when online.
   * On wake / Wi-Fi connected: send the outbox, fetch the manifest, download new editions
     and shelf books, prune old editions.
+  * Tapping a web link in any book adds "Full article in tomorrow's paper" to the link menu:
+    the URL goes in the outbox and the next build includes the article.
 
 Settings live in <settings dir>/morningpaper.lua.
 --]]
@@ -53,6 +55,56 @@ function MorningPaper:init()
     self.settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/morningpaper.lua")
     self.outbox_path = DataStorage:getSettingsDir() .. "/morningpaper_outbox.json"
     self.ui.menu:registerToMainMenu(self)
+    self:addLinkButton()
+end
+
+-- "Full article in tomorrow's paper" in the menu KOReader shows for a tapped web link.
+function MorningPaper:addLinkButton()
+    local link = self.ui and self.ui.link
+    if not (link and link.addToExternalLinkDialog) then return end
+    local plugin = self
+    link:addToExternalLinkDialog("30_morningpaper", function(this, link_url)
+        return {
+            text = _("Full article in tomorrow's paper"),
+            callback = function()
+                UIManager:close(this.external_link_dialog)
+                plugin:requestArticle(link_url)
+            end,
+            show_in_dialog_func = function(url)
+                return type(url) == "string" and url:match("^https?://") ~= nil
+            end,
+        }
+    end)
+end
+
+function MorningPaper:readOutbox()
+    local f = io.open(self.outbox_path, "r")
+    local outbox = f and json_decode(f:read("*a")) or {}
+    if f then f:close() end
+    return outbox
+end
+
+function MorningPaper:writeOutbox(outbox)
+    local f = io.open(self.outbox_path, "w")
+    if f then
+        f:write(json_encode(outbox))
+        f:close()
+    end
+end
+
+function MorningPaper:requestArticle(url)
+    local outbox = self:readOutbox()
+    outbox.requests = outbox.requests or {}
+    for _k, u in ipairs(outbox.requests) do
+        if u == url then url = nil break end
+    end
+    if url then table.insert(outbox.requests, url) end
+    self:writeOutbox(outbox)
+    if NetworkMgr:isConnected() and self:server() ~= "" and self:token() ~= "" and self:flushOutbox() then
+        notify(_("Requested: the full article will be in tomorrow's paper."))
+    else
+        notify(_("Saved: the request goes to the server with the next sync."))
+    end
 end
 
 -- ---------------------------------------------------------------------------------------
@@ -179,22 +231,14 @@ end
 function MorningPaper:snapshot()
     local book = self:currentBook()
     if not book then return end
-    local f = io.open(self.outbox_path, "r")
-    local outbox = f and json_decode(f:read("*a")) or {}
-    if f then f:close() end
+    local outbox = self:readOutbox()
     outbox.books = outbox.books or {}
     outbox.books[book.md5] = book -- latest per book
-    f = io.open(self.outbox_path, "w")
-    if f then
-        f:write(json_encode(outbox))
-        f:close()
-    end
+    self:writeOutbox(outbox)
 end
 
 function MorningPaper:flushOutbox()
-    local f = io.open(self.outbox_path, "r")
-    local outbox = f and json_decode(f:read("*a")) or { books = {} }
-    if f then f:close() end
+    local outbox = self:readOutbox()
     local books = {}
     for _k, b in pairs(outbox.books or {}) do table.insert(books, b) end
     local body = json_encode{
@@ -202,6 +246,7 @@ function MorningPaper:flushOutbox()
         sent = os.time(),
         books = books,
         stats = self:recentStats(),
+        requests = outbox.requests or {},
     }
     local code = self:request("POST", "/api/progress", body)
     if code == 200 then
@@ -584,11 +629,12 @@ local function guard(name, interactive)
         return nil
     end
 end
-for _k, name in ipairs({ "onCloseDocument", "onSuspend", "onResume", "onNetworkConnected" }) do
+for _k, name in ipairs({ "onCloseDocument", "onSuspend", "onResume", "onNetworkConnected",
+                           "addLinkButton" }) do
     guard(name, false)
 end
 for _k, name in ipairs({ "sync", "showStatus", "checkConnection", "openLatest", "editSetting",
-                           "redownloadBooks" }) do
+                           "redownloadBooks", "requestArticle" }) do
     guard(name, true)
 end
 

@@ -41,6 +41,7 @@ from kobo_config import CFG, DATA_DIR
 
 BASE = DATA_DIR
 QUEUE = BASE / "queue.txt"
+REQUESTED = BASE / "requested.txt"   # "Full article in tomorrow's paper" taps (paper_server.py)
 ARTICLES = BASE / "articles"
 EPUB_OUT = BASE / "read-later.epub"
 BOOK_ID_FILE = BASE / "book_id.txt"
@@ -130,11 +131,12 @@ def slugify(url: str) -> str:
     return hashlib.sha1(url.encode()).hexdigest()[:16]
 
 
-def read_queue() -> list[str]:
-    if not QUEUE.exists():
+def read_queue(path: "Path | None" = None) -> list[str]:
+    path = path or QUEUE
+    if not path.exists():
         return []
     seen, out = set(), []
-    for ln in QUEUE.read_text().splitlines():
+    for ln in path.read_text().splitlines():
         u = ln.strip()
         if u and not u.startswith("#") and u not in seen:
             seen.add(u)
@@ -316,7 +318,7 @@ def _section_key(a: dict):
     return (group, a.get("pin_order", 0) if group != 1 else 0)
 
 
-def load_all_articles() -> list[dict]:
+def load_all_articles(requested: "list[str] | None" = None) -> list[dict]:
     arts = []
     for p in ARTICLES.glob("*.json"):
         try:
@@ -328,7 +330,7 @@ def load_all_articles() -> list[dict]:
     # URLs live one-per-line in pinned.txt and bypass the age filter.
     from datetime import date, timedelta
     cutoff = (date.today() - timedelta(days=MAX_AGE_DAYS)).isoformat()
-    pinned = set()
+    pinned = set(requested or [])  # asked for from the Kindle: however old
     pf = BASE / "pinned.txt"
     if pf.exists():
         pinned = {ln.strip() for ln in pf.read_text().splitlines()
@@ -574,6 +576,17 @@ def _fp_summary(html_text: str, max_sentences: int, max_chars: int) -> str:
     return out or txt[:max_chars]
 
 
+def _weather() -> "dict | None":
+    """Today's forecast written by weather.py, or None."""
+    _ov = os.environ.get("KOBO_DATELINE_DATE")
+    day = _ov or datetime.now().date().isoformat()
+    try:
+        w = json.loads((BASE / f"weather-{day}.json").read_text())
+        return w if w.get("line") else None
+    except (OSError, ValueError):
+        return None
+
+
 def build_front_page(book, articles: list[dict]):
     """Build the paper as newspaper-styled IMAGE blocks, every block a
     separate LINKED image (<a><img>) so each taps to its OWN article (Kobo does
@@ -663,6 +676,16 @@ def build_front_page(book, articles: list[dict]):
     d.text((W - M - d.textlength("DAILY EDITION", font=small), y), "DAILY EDITION", font=small, fill=BLACK)
     d.text(((W - d.textlength(dateline, font=small)) / 2, y), dateline, font=small, fill=BLACK); y += 36
     d.line([(M, y), (W - M, y)], fill=BLACK, width=3); y += 20
+    wx = _weather()
+    if wx:
+        line = " \u00b7 ".join(x for x in [wx.get("name", "").upper(), wx.get("line", "")] if x)
+        wf = _font(SERIF_R, 25)
+        d.text(((W - d.textlength(line, font=wf)) / 2, y), line, font=wf, fill=BLACK); y += lh(wf, 10)
+        for alert in wx.get("alerts", [])[:2]:
+            af = _font(SERIF_B, 27)
+            t = f"\u26a0 {alert.upper()}" if af.getbbox("\u26a0")[2] > 0 else alert.upper()
+            d.text(((W - d.textlength(t, font=af)) / 2, y), t, font=af, fill=BLACK); y += lh(af, 10)
+        d.line([(M, y), (W - M, y)], fill=BLACK, width=1); y += 20
     lead_i = idx[id(lead)] if lead else None
     if lead:
         hl = _font(SERIF_B, 58)
@@ -785,6 +808,47 @@ def _epub_image(book, src: str) -> "str | None":
     return href
 
 
+QR_PX = 300  # ~1 inch on a 300 dpi Paperwhite
+
+
+def _epub_qr(book, url: str) -> "str | None":
+    """A QR code for `url` as a 1-bit PNG in the EPUB (not the JPEG path: JPEG blurs the
+    modules); its href, or None if segno is missing or the URL will not encode."""
+    key = f"qr:{url}"
+    if key in _IMG_DONE:
+        return _IMG_DONE[key]
+    href = None
+    try:
+        import hashlib
+        from io import BytesIO
+        import segno
+        qr = segno.make(url, error="m", micro=False)
+        modules = qr.symbol_size(border=2)[0]
+        out = BytesIO()
+        qr.save(out, kind="png", scale=max(3, QR_PX // modules), border=2)
+        href = f"img/qr_{hashlib.sha1(url.encode()).hexdigest()[:14]}.png"
+        book.add_item(epub.EpubItem(uid=href.replace("/", "_").replace(".", "_"), file_name=href,
+                                    media_type="image/png", content=out.getvalue()))
+    except Exception as e:
+        log(f"qr code failed for {url}: {type(e).__name__}")
+        href = None
+    _IMG_DONE[key] = href
+    return href
+
+
+def qr_img(book, url: str, width: str = "100%") -> str:
+    href = _epub_qr(book, url) if url.startswith(("http://", "https://")) else None
+    return f'<img src="{href}" alt="QR code" style="width:{width};max-width:{width}"/>' if href else ""
+
+
+def embed_qr(book, html_text: str) -> str:
+    """Turn the briefing pages' <span data-qr="URL"></span> placeholders into QR images."""
+    import html as _h
+    import re as _re
+    return _re.sub(r'<span data-qr="([^"]+)"></span>',
+                   lambda m: qr_img(book, _h.unescape(m.group(1))), html_text)
+
+
 def embed_images(book, a: dict) -> str:
     """Article html with its images stored in the EPUB. Remote images that fail or are too
     small are dropped. With no usable inline image, the article's lead image goes on top."""
@@ -845,14 +909,21 @@ def build_epub(articles: list[dict]) -> None:
     for i, a in enumerate(articles):
         full_min = reading_minutes(_text_words(a["html"]))
         body_html = embed_images(book, a) if CFG["article_images"] else a["html"]
+        body_html = embed_qr(book, body_html)
         if CAP_MINUTES and full_min > CAP_MINUTES:
             body_html = truncate_html(a["html"], CAP_MINUTES * WORDS_PER_MIN,
                                       a["url"], a["domain"])
         disp_title = f"{a['title']} ({full_min} min)"
         ch = epub.EpubHtml(title=disp_title, file_name=f"art_{i}.xhtml", lang="en")
-        head = (f"<h1>{a['title']}</h1>"
-                f"<p style='color:#333'>{a['domain']} &middot; {a.get('published','')}"
-                f" &middot; {full_min} min &middot; <a href='{a['url']}'>source</a></p><hr/>")
+        meta = (f"{a['domain']} &middot; {a.get('published','')}"
+                f" &middot; {full_min} min &middot; <a href='{a['url']}'>source</a>")
+        qr = qr_img(book, a["url"]) if CFG["qr_codes"] else ""
+        if qr:  # scan to read (or share) it on a phone
+            head = (f"<h1>{a['title']}</h1><table style='width:100%;border-collapse:collapse'><tr>"
+                    f"<td style='vertical-align:middle;color:#333'>{meta}</td>"
+                    f"<td style='width:16%;vertical-align:middle;padding-left:.6em'>{qr}</td></tr></table><hr/>")
+        else:
+            head = f"<h1>{a['title']}</h1><p style='color:#333'>{meta}</p><hr/>"
         # "More in this edition" footer: real cross-navigation between articles AND it
         # pads every chapter past ~5000 characters. The Kobo shows a footnote-style
         # POPUP (instead of navigating) for in-book links whose target is under 5000
@@ -958,21 +1029,35 @@ EDITIONS = BASE / "editions"
 SEEN = BASE / "seen.jsonl"
 
 
-def todays_articles(articles: list[dict], urls: list[str], today: str, cap: int) -> list[dict]:
-    """A dated edition: today's companion pages, then queued articles in queue (rank) order,
-    at most `cap` of them. Curation queues spares, so stale or failed picks are backfilled."""
+def todays_articles(articles: list[dict], urls: list[str], today: str, cap: int,
+                    requested: "list[str] | None" = None) -> list[dict]:
+    """A dated edition: today's companion pages, then articles requested from the Kindle (not
+    counted against `cap`), then queued articles in queue (rank) order, at most `cap` of them.
+    Curation queues spares, so stale or failed picks are backfilled."""
+    requested = list(dict.fromkeys(requested or []))
     sections = [a for a in articles if (a.get("pin_top") or a.get("pin_bottom")) and a.get("published") == today]
     by_url = {}
     for a in articles:
         if a.get("pin_top") or a.get("pin_bottom"):
             continue
-        bad = broken_reason(a.get("title", ""), a.get("html", ""), 0) if a.get("url") in urls else None
+        bad = (broken_reason(a.get("title", ""), a.get("html", ""), 0)
+               if a.get("url") in urls or a.get("url") in requested else None)
         if bad:  # stored before this check existed: skip it, a spare takes its place
             log(f"skipped {bad}: {a.get('url')}")
             continue
         by_url[a.get("url")] = a
-    queued = [by_url[u] for u in dict.fromkeys(urls) if u in by_url][:cap]
-    return sorted(sections + queued, key=_section_key)
+    asked = [by_url[u] for u in requested if u in by_url]
+    queued = [by_url[u] for u in dict.fromkeys(urls) if u in by_url and u not in requested][:cap]
+    return sorted(sections + asked + queued, key=_section_key)
+
+
+def clear_requested(done: list[str]) -> None:
+    """Drop handled requests, keeping any that arrived from the Kindle during the build."""
+    if not REQUESTED.exists():
+        return
+    done_set = set(done)
+    left = [u for u in read_queue(REQUESTED) if u not in done_set]
+    REQUESTED.write_text("".join(u + "\n" for u in left))
 
 
 def publish_edition(articles: list[dict]) -> Path:
@@ -1076,21 +1161,25 @@ def main(argv=None) -> int:
         COVER_OUT, EDITION_FILE = BASE / "cover.jpg", BASE / "edition.txt"
     BASE.mkdir(parents=True, exist_ok=True)
     urls = [] if dry else read_queue()
-    if not urls and not any(ARTICLES.glob("*.json")):
+    requested = [] if dry or CFG["delivery"] != "koreader" else read_queue(REQUESTED)
+    if requested:
+        log(f"requested from the Kindle: {len(requested)}")
+    if not urls and not requested and not any(ARTICLES.glob("*.json")):
         log("nothing queued and no stored articles; nothing to build")
         return 0
-    added, failed = store_new(urls)
+    added, failed = store_new(list(dict.fromkeys(requested + urls)))
     if failed:
         log("failed URLs: " + ", ".join(f"{reason}: {url}" for url, reason in failed))
-    articles = load_all_articles()
+    articles = load_all_articles(requested)
     if CFG["delivery"] == "koreader" and not dry:
         articles = todays_articles(articles, urls, datetime.now().date().isoformat(),
-                                   int(CFG["articles_per_edition"]))
+                                   int(CFG["articles_per_edition"]), requested)
         if not articles:
             log("nothing new for today's edition; not publishing")
             return 1
         out = publish_edition(articles)
         QUEUE.write_text("")
+        clear_requested(requested)
         log(f"DONE: +{added} new, {len(failed)} failed, {len(articles)} in edition -> {out}")
         return 0
     if not articles:

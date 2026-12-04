@@ -18,6 +18,8 @@ STEPS = [
     ("curate", "curate.py"),
     ("companion", "book_companion.py"),
     ("sports", "sports.py"),
+    ("briefings", "briefings.py"),
+    ("weather", "weather.py"),
     ("recommend", "recommend.py"),
     ("shelves", "shelves.py"),
     ("build", "kobo-digest-build.py"),

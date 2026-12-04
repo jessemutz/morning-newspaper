@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 OURS = ["kobo_config", "koreader_state", "llm", "gather_candidates", "curate", "book_companion", "paper_server", "epub_meta",
-        "recommend", "shelves"]
+        "recommend", "shelves", "briefings", "weather"]
 
 
 @pytest.fixture
@@ -134,6 +134,13 @@ def test_server_manifest_and_progress(env, tmp_path, monkeypatch):
         call("/files/edition/..%2F..%2Fconfig.json")
     call("/api/progress", json.dumps({"books": [{"md5": "m", "title": "T", "percent": 0.5}]}).encode())
     assert json.loads((tmp_path / "data" / "reading" / "state.json").read_text())["m"]["percent"] == 0.5
+    # "Full article in tomorrow's paper": alone, or riding along with a progress upload
+    call("/api/request", json.dumps({"url": "https://example.com/a"}).encode())
+    call("/api/progress", json.dumps({"books": [], "requests": ["https://example.com/a", "https://example.com/b",
+                                                                "file:///etc/passwd", "https://x\ny"]}).encode())
+    assert (tmp_path / "data" / "requested.txt").read_text().split() == ["https://example.com/a", "https://example.com/b"]
+    with pytest.raises(urllib.error.HTTPError):
+        call("/api/request", json.dumps({"url": "https://example.com/c"}).encode(), token="wrong")
     srv.shutdown()
 
 
@@ -144,9 +151,12 @@ def test_koreader_edition_build(tmp_path):
     # a fixture article whose file name is its URL slug is "already stored": no network
     for p in list((data / "articles").glob("*.json")):
         p.rename(data / "articles" / f"{hashlib.sha1(json.loads(p.read_text())['url'].encode()).hexdigest()[:16]}.json")
-    (data / "queue.txt").write_text("\n".join(urls) + "\n")
+    (data / "queue.txt").write_text("\n".join(urls[1:]) + "\n")
+    (data / "requested.txt").write_text(urls[0] + "\n")  # asked for from the Kindle
+    (data / f"weather-{datetime.now().date().isoformat()}.json").write_text(
+        json.dumps({"name": "Colorado Springs", "line": "HIGH 45° · LOW 22° · SUNNY", "alerts": ["Winter Storm Warning"]}))
     (tmp_path / "c.json").write_text(json.dumps({"data_dir": str(data), "delivery": "koreader",
-                                                 "lead_image_avoid_faces": False}))
+                                                 "lead_image_avoid_faces": False, "articles_per_edition": 1}))
     r = subprocess.run([sys.executable, str(SCRIPTS / "kobo-digest-build.py")], capture_output=True, text=True,
                        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "KOBO_PAPER_CONFIG": str(tmp_path / "c.json")})
     assert r.returncode == 0, r.stdout + r.stderr
@@ -154,8 +164,11 @@ def test_koreader_edition_build(tmp_path):
     assert len(eds) == 1
     with zipfile.ZipFile(eds[0]) as z:
         assert "EPUB/frontpage.xhtml" in z.namelist()
+        assert any(n.startswith("EPUB/img/qr_") and n.endswith(".png") for n in z.namelist())
+    # the requested article does not count against articles_per_edition (1)
     assert len((data / "seen.jsonl").read_text().splitlines()) == 2
     assert (data / "queue.txt").read_text() == ""
+    assert (data / "requested.txt").read_text() == ""
 
 
 def test_quotes_must_be_verbatim(env):
