@@ -21,10 +21,18 @@
   },
   "topics": [
     "ADHD research and new findings",
+    "Living well with adult ADHD: habits, focus, productivity",
+    "Advent & christian daily devotionals, perhaps from book of common prayer",
     "Stoic philosophy in practice",
-    "Literary essays and criticism"
+    "Personal development and leadership",
+    "Bullet journaling and analog planning",
+    "Astrophysics and Space and astronomy news",
+    "Formula 1 regulation changes and car upgrades"
   ],
-  "avoid_topics": [],
+  "avoid_topics": [
+    "more than one AI/LLM article per edition",
+    "stock prices"
+  ],
   "extra_rules": [],
   "sports": [
     {
@@ -38,9 +46,7 @@
       "follow": [
         "Max Verstappen",
         "Kimi Antonelli",
-        "Ferrari",
-        "Car upgrades",
-        "Regulation changes"
+        "Ferrari"
       ]
     }
   ],
@@ -76,11 +82,20 @@
     "per_type": 3
   },
   "feeds": [
-    "https://hnrss.org/best"
+    "https://lithub.com/feed/",
+    "https://reactormag.com/feed/",
+    "https://dailystoic.com/feed/",
+    "https://www.christianitytoday.com/feed/",
+    "https://www.thegospelcoalition.org/feed/"
   ],
-  "blog_pages": [],
-  "podcasts": [],
-  "followed_sources_weight": 0.25,
+  "blog_pages": [
+    "https://bibleproject.com/articles/"
+  ],
+  "podcasts": [
+    "The Bible Project",
+    "Hidden Brain"
+  ],
+  "followed_sources_weight": 0.22,
   "kagi_enabled": true,
   "searxng_url": "http://truenas.local:8080",
   "search_queries_max": 12,
@@ -97,7 +112,7 @@
   "exclude_titles": [],
   "interest_weights": {
     "books_reading": 0.38,
-    "topics": 0.49,
+    "topics": 0.44,
     "own_media": 0.13
   }
 }
