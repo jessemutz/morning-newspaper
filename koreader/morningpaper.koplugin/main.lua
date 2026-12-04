@@ -25,6 +25,14 @@ local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
+-- Editions compare by the YYYY-MM-DD in the file name, not the whole path: a changed
+-- edition_title (new folder and name) must not make an old edition look newest.
+local function newerEdition(a, b)
+    local da, db = a:match("(%d%d%d%d%-%d%d%-%d%d)%.epub$") or "", b:match("(%d%d%d%d%-%d%d%-%d%d)%.epub$") or ""
+    if da ~= db then return da > db end
+    return a > b
+end
+
 -- extend() is the modern API; older KOReader builds only have new().
 local MorningPaper = (WidgetContainer.extend or WidgetContainer.new)(WidgetContainer, {
     name = "morningpaper",
@@ -334,7 +342,7 @@ function MorningPaper:syncFiles()
                 have[item.id] = { sha256 = item.sha256, path = path, kind = item.kind, verified = true }
                 if item.kind == "edition" then
                     new_editions = new_editions + 1
-                    if not newest or path > newest then newest = path end
+                    if not newest or newerEdition(path, newest) then newest = path end
                 else
                     new_books = new_books + 1
                 end
@@ -358,7 +366,7 @@ function MorningPaper:syncFiles()
     -- Latest edition = newest edition file actually on the device, downloaded now or before.
     for _k, rec in pairs(have) do
         if rec.kind == "edition" and rec.path and lfs.attributes(rec.path, "mode") == "file"
-                and (not newest or rec.path > newest) then
+                and (not newest or newerEdition(rec.path, newest)) then
             newest = rec.path
         end
     end

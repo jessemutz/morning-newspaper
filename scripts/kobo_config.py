@@ -126,3 +126,14 @@ def load() -> dict:
 
 CFG = load()
 DATA_DIR = Path(CFG["data_dir"]).expanduser()
+
+
+def editions_newest_first(folder: Path) -> list[Path]:
+    """Edition EPUBs newest first, by the YYYY-MM-DD in the name (not the whole name: a changed
+    edition_title would otherwise sort today's edition last and prune it)."""
+    import re
+
+    def key(p: Path):
+        m = re.search(r"(\d{4}-\d{2}-\d{2})\.epub$", p.name)
+        return (m.group(1) if m else "", p.stat().st_mtime)
+    return sorted(folder.glob("*.epub"), key=key, reverse=True)

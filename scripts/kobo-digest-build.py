@@ -37,7 +37,7 @@ import trafilatura
 from trafilatura.utils import decode_file
 from ebooklib import epub
 
-from kobo_config import CFG, DATA_DIR
+from kobo_config import CFG, DATA_DIR, editions_newest_first
 
 BASE = DATA_DIR
 QUEUE = BASE / "queue.txt"
@@ -1074,7 +1074,7 @@ def publish_edition(articles: list[dict]) -> Path:
                 f.write(json.dumps({"url": a["url"], "title": a.get("title", ""),
                                     "date": now.date().isoformat()}) + "\n")
     keep = int(CFG["editions_keep"])
-    for old in sorted(EDITIONS.glob("*.epub"), key=lambda p: p.name, reverse=True)[keep:]:
+    for old in editions_newest_first(EDITIONS)[keep:]:
         old.unlink()
         log(f"pruned old edition {old.name}")
     return EPUB_OUT

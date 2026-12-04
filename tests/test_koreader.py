@@ -442,3 +442,15 @@ def test_shelves_read_book_synopsis(env, tmp_path, monkeypatch):
     assert "A fireman learns to read." == page["teaser"] and "From the book&rsquo;s description" not in page["html"]
     # capitalised words the facts use in lower case are not names
     assert s.unsourced_names("He was a fireman. Then the Fireman ran.", "a fireman burns") == []
+
+
+def test_editions_sorted_by_date_not_title(tmp_path):
+    """A changed edition_title must not sort today's edition last (it was pruned right after build)."""
+    sys.path.insert(0, str(SCRIPTS))
+    from kobo_config import editions_newest_first
+    for n in ["The Mutzebaugh Times 2026-12-02.epub", "The Mutzebaugh Times 2026-12-03.epub",
+              "Morning Paper 2026-12-04.epub"]:
+        (tmp_path / n).write_bytes(b"x")
+    names = [p.name for p in editions_newest_first(tmp_path)]
+    assert names[0] == "Morning Paper 2026-12-04.epub"
+    assert names[-1] == "The Mutzebaugh Times 2026-12-02.epub"

@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kobo_config import CFG, DATA_DIR  # noqa: E402
+from kobo_config import CFG, DATA_DIR, editions_newest_first  # noqa: E402
 import koreader_state as ks  # noqa: E402
 import epub_meta  # noqa: E402
 
@@ -52,7 +52,7 @@ def safe_filename(name: str) -> str:
 
 
 def editions() -> list[Path]:
-    eds = sorted(EDITIONS.glob("*.epub"), key=lambda p: p.name, reverse=True)
+    eds = editions_newest_first(EDITIONS)
     return eds[: int(CFG["editions_keep"])]
 
 
