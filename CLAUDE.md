@@ -35,6 +35,7 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    Every edition gets a page for the book being read: with no new reading or no LLM, `daily_page()`
    builds "Your reading: …" from saved state (`last_companion`, story_so_far; never past
    covered_pct). A same-day rerun never replaces a `full` recap.
+   A rerun deletes today's `companion-*` pages for anything no longer a current book.
 6. `sports.py`: config `sports: [{"league","follow":[...]}, ...]`. ESPN public site API for team
    leagues (`LEAGUES` map; `"espn": "sport/league"` override), Jolpica/Ergast for F1 + ESPN F1 news.
    Name matching is substring of follow-in-name; abbreviations only by exact match (the "LA" in
@@ -70,7 +71,9 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    LLM note optional, schema has a `plan` field before `note` (with thinking off the model planned
    inside the note). Picks remembered 180 days in `shelves.json`; same-day rerun = same picks.
 9. `kobo-digest-build.py`: fetch/extract (trafilatura, images on; `broken_reason()` rejects
-   HTTP-200 error pages (JS/bot walls, 404 text) and fetched pages under 120 words, `paywalled()` rejects
+   HTTP-200 error pages (JS/bot walls, 404 text), non-English text (`lang.not_english()`, a stopword
+   heuristic; gather checks title + snippet and, if flagged, confirms on the fetched article before
+   dropping; "Behind the book" checks the article only) and fetched pages under 120 words, `paywalled()` rejects
    paid-only previews (Substack `"audience":"only_paid"`, JSON-LD `isAccessibleForFree: false`, <1000 words), so a queued
    spare takes the slot; stored items get the error-page check only: podcast notes are short), build
    `editions/<edition_title> YYYY-MM-DD.epub` (series "Morning Paper YYYY", index MM.DD via `edition_series()`), record `seen.jsonl`, clear queue, prune editions.

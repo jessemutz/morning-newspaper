@@ -24,6 +24,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kobo_config import CFG, DATA_DIR  # noqa: E402
 import llm  # noqa: E402
+from lang import is_english, not_english  # noqa: E402
 
 OUT = DATA_DIR / "candidates.jsonl"
 SEEN = DATA_DIR / "seen.jsonl"
@@ -179,7 +180,7 @@ def searxng(query: str, n: int) -> list[dict]:
     base = CFG["searxng_url"].rstrip("/")
     if not base:
         raise RuntimeError("SearXNG not configured")
-    r = requests.get(f"{base}/search", params={"q": query, "format": "json", "time_range": "week"},
+    r = requests.get(f"{base}/search", params={"q": query, "format": "json", "time_range": "week", "language": "en"},
                      headers=UA, timeout=30)
     r.raise_for_status()
     return [{"url": d["url"], "title": d.get("title", ""), "snippet": strip_html(d.get("content", "")),
@@ -237,7 +238,7 @@ def write_queries(interests: dict) -> list[str]:
             "titled or described, with a concrete angle (a new study, an interview, an essay, a "
             "practical method, a named person or book), not a bare subject: 'new study ADHD adults "
             "sleep' rather than 'ADHD'. Vary the angles across days; skip shopping, rankings and "
-            "listicle phrasing. Prefer specific names over generic topics. For spoiler-sensitive "
+            "listicle phrasing. Prefer specific names over generic topics. Write every query in English and aim it at English-language articles, even for foreign authors, books or places. For spoiler-sensitive "
             "books, only search for the author, adaptations or craft/context, never the plot or "
             "ending.\n\n" + interest_summary(interests))
         try:
@@ -275,6 +276,37 @@ def from_search(interests: dict) -> list[dict]:
     return out
 
 
+# --- language ---------------------------------------------------------------------------
+
+def article_text(c: dict) -> str:
+    """The candidate's full text: show notes for a podcast (its URL is audio), else the page."""
+    if c.get("kind") == "podcast":
+        import hashlib
+        f = PREBUILT / f"{hashlib.sha1(c['url'].encode()).hexdigest()[:16]}.json"
+        return strip_html(json.loads(f.read_text())["html"], 20000) if f.exists() else ""
+    import trafilatura
+    r = requests.get(c["url"], headers=UA, timeout=30)
+    r.raise_for_status()
+    return (trafilatura.extract(r.text) or "")[:20000]
+
+
+def foreign_article(c: dict) -> bool:
+    """A title + snippet that looks foreign is only a suspicion (English headlines with names like
+    Räikkönen or Los Angeles trip it), so confirm against the article itself. Unreadable = drop."""
+    if not not_english(f"{c.get('title', '')} {c.get('snippet', '')}"):
+        return False
+    try:
+        text = article_text(c)
+    except Exception as e:
+        log(f"looks foreign and could not be checked ({type(e).__name__}): {c.get('title', '')[:80]}")
+        return True
+    if is_english(text, min_words=25):
+        log(f"looked foreign, but the article is in English: {c.get('title', '')[:80]}")
+        return False
+    log(f"not in English: {c.get('title', '')[:80]}")
+    return True
+
+
 # --- main -----------------------------------------------------------------------------------
 
 def gather(interests: dict, now: "datetime | None" = None) -> list[dict]:
@@ -296,7 +328,9 @@ def gather(interests: dict, now: "datetime | None" = None) -> list[dict]:
             k = normalize(c["url"])
             if k in seen or k in keys or (c.get("published") and c["published"] < cutoff):
                 continue
-            keys.add(k)
+            keys.add(k)  # before the check, so a rejected page is fetched only once
+            if foreign_article(c):
+                continue
             out.append(c)
             kept += 1
         log(f"{label}: {kept}/{len(items)} kept")

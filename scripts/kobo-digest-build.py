@@ -38,6 +38,7 @@ from trafilatura.utils import decode_file
 from ebooklib import epub
 
 from kobo_config import CFG, DATA_DIR, editions_newest_first
+from lang import not_english
 
 BASE = DATA_DIR
 QUEUE = BASE / "queue.txt"
@@ -207,6 +208,8 @@ def broken_reason(title: str, html: str, min_words: int = MIN_ARTICLE_WORDS) -> 
         return f"error page ('{m.group(0)}')"
     if words < min_words:
         return f"too short ({words} words)"
+    if not_english(f"{title} " + re.sub(r"<[^>]+>", " ", html or "")[:20000]):
+        return "not in English"
     return None
 
 

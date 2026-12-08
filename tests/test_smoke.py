@@ -41,3 +41,53 @@ def test_queue_extracts_kobo_lines():
     spec.loader.exec_module(kq)
     assert kq.extract_urls("hi\nkobo: https://example.com/x\nkobo: <https://example.org/y>\nnope") == [
         "https://example.com/x", "https://example.org/y"]
+
+
+def test_english_filter():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from lang import is_english, not_english
+    assert not_english("»Advent im Hochgebirge« von Gunnar Gunnarsson")
+    assert not_english("Útvarpsþáttur á ensku þar sem fjallað er um fréttir vikunnar á Íslandi")
+    assert is_english("Holly Black Returns to Folk of the Air Series With New Book Liar’s Rule")
+    assert is_english("ADHD planners: do they help, and which kind works?")
+    assert not not_english("2026 Advent Devotional")  # too short to tell: kept
+    body = ("Gunnar Gunnarsson var íslenskur rithöfundur sem skrifaði flestar bækur sínar á dönsku. "
+            "Hann fæddist á Valþjófsstað í Fljótsdal og bjó lengi í Danmörku. ") * 3
+    assert not_english(body)
+    assert is_english("The novel follows a shepherd who goes into the mountains every Advent "
+                      "to find the sheep that were lost, and it is one of the most loved books "
+                      "of the twentieth century in the north of Europe.")
+
+
+def test_foreign_looking_title_is_verified_against_article(monkeypatch):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import gather_candidates as gc
+    english = "The driver said that he was happy with the car and would be back for more of it. " * 5
+    foreign = "Gunnar var íslenskur rithöfundur sem skrifaði flestar bækur sínar á dönsku. " * 5
+    fetched = []
+
+    def page(text):
+        def get(c):
+            fetched.append(c["title"])
+            return text
+        monkeypatch.setattr(gc, "article_text", get)
+
+    flagged = ["Kimi Räikkönen Returns", "Kimi Räikkönen Wins Belgian Grand Prix",
+               "Avalanche Beat Los Angeles Kings Again"]
+    page(english)
+    assert not any(gc.foreign_article({"url": "https://x.com/a", "title": t}) for t in flagged)
+    assert fetched == flagged
+    assert not gc.foreign_article({"url": "https://x.com/a", "title": "What the new study says about sleep"})
+    assert fetched == flagged  # a title that looks English costs no fetch
+    for text in (foreign, ""):
+        page(text)
+        assert gc.foreign_article({"url": "https://x.com/a", "title": flagged[0]})
+
+    def fail(c):
+        raise OSError("down")
+    monkeypatch.setattr(gc, "article_text", fail)
+    assert gc.foreign_article({"url": "https://x.com/a", "title": flagged[0]})

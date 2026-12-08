@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kobo_config import CFG, DATA_DIR  # noqa: E402
 import koreader_state as ks  # noqa: E402
 import llm  # noqa: E402
+from lang import not_english  # noqa: E402
 
 COMPANION = DATA_DIR / "reading" / "companion"
 ARTICLES = DATA_DIR / "articles"
@@ -312,6 +313,8 @@ def fetch_article(url: str) -> "dict | None":
         return None
     meta = trafilatura.extract_metadata(r.text)
     text = trafilatura.extract(r.text) or ""
+    if not_english(text):
+        return None
     return {"html": body, "text": text, "title": (getattr(meta, "title", None) or url)[:200],
             "image": getattr(meta, "image", None), "date": getattr(meta, "date", None)}
 
@@ -652,6 +655,13 @@ def main() -> int:
             log(f"wrote reading page for '{book.get('title')}' (no fresh recap today)")
         except Exception as e:
             log(f"reading page for '{book.get('title')}' failed: {type(e).__name__}: {str(e)[:200]}")
+    # Drop today's pages for anything that is no longer a book being read (an older version
+    # wrote pages for the paper's own editions and KOReader clipboard exports).
+    keep = {b["md5"][:12] for b in recent + daily}
+    for f in ARTICLES.glob(f"companion-*-{now.date().isoformat()}.json"):
+        if f.name.split("-")[1] not in keep:
+            f.unlink(missing_ok=True)
+            log(f"removed stale reading page {f.name}")
     return 0
 
 
