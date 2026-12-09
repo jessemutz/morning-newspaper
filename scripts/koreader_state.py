@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -227,7 +228,11 @@ def find_book_file(md5: str, title: str = "", authors: str = "", library=None) -
 def shelf_books(shelf_name: "str | None" = None) -> list[dict]:
     """Books on the CWA/Calibre-Web shelf that syncs to the Kindle."""
     app_db = CFG.get("cwa_app_db")
-    if not app_db or not Path(app_db).exists():
+    if not app_db:
+        return []
+    if not Path(app_db).exists():
+        # once pointed at an unmounted path and the shelf silently synced nothing for a week
+        sys.stderr.write(f"shelf sync: cwa_app_db {app_db} not found (is it mounted?)\n")
         return []
     c = _ro(app_db)
     ids = [r[0] for r in c.execute(
