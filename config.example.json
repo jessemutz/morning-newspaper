@@ -15,7 +15,7 @@
   "cwa_url": "http://truenas.local:30437",
   "cwa_app_db": "/cwa-config/app.db",
   "kindle_shelf": "Kindle",
-  "llm_base_url": "http://macgpt.local:1234/v1",
+  "llm_base_url": "http://your.computer.ip:1234/v1",
   "llm_models": {
     "rank": "qwen3.6-35b-a3b-ud-q4_k_xl",
     "write": "qwen3.6-35b-a3b-ud-q4_k_xl"
