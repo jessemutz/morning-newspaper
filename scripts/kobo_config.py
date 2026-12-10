@@ -57,6 +57,10 @@ DEFAULTS = {
     "delivery": "koreader",
     "edition_title": "Morning Paper",     # file name prefix: "Morning Paper 2026-11-25.epub"
     "editions_keep": 7,                   # editions kept on the server and listed in the manifest
+                                          # (the KOReader plugin keeps the same number on the device)
+    # CWA's ingest folder (as the pipeline sees it). Each new edition is copied there once, so
+    # CWA imports it and the library keeps every issue. Empty = off. Mount it read-write.
+    "cwa_ingest_dir": "",
     "articles_per_edition": 10,
     "server_host": "0.0.0.0",
     "server_port": 8765,

@@ -25,6 +25,7 @@ All settings live in config.json (see config.example.json).
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -1080,7 +1081,31 @@ def publish_edition(articles: list[dict]) -> Path:
     for old in editions_newest_first(EDITIONS)[keep:]:
         old.unlink()
         log(f"pruned old edition {old.name}")
+    archive_to_cwa(EPUB_OUT)
     return EPUB_OUT
+
+
+def archive_to_cwa(path: Path) -> None:
+    """Drop the edition into CWA's ingest folder so the library keeps every issue.
+    Once per file name: a same-day rebuild would otherwise import a duplicate book."""
+    ingest = str(CFG.get("cwa_ingest_dir") or "").strip()
+    if not ingest:
+        return
+    sent_file = DATA_DIR / "cwa_ingested.json"
+    try:
+        sent = json.loads(sent_file.read_text()) if sent_file.exists() else []
+    except ValueError:
+        sent = []
+    if path.name in sent:
+        log(f"CWA: {path.name} already sent to the library; not re-ingesting the rebuild")
+        return
+    try:
+        shutil.copyfile(path, Path(ingest) / path.name)
+    except OSError as e:  # the library copy must never cost the Kindle its paper
+        log(f"CWA ingest failed ({type(e).__name__}: {e}); edition still published")
+        return
+    sent_file.write_text(json.dumps((sent + [path.name])[-400:]))
+    log(f"CWA: copied {path.name} to {ingest}")
 
 
 CW_APP_DB = CFG["calibre_web_app_db"]  # Calibre-Web config (users/shelves/kobo sync)

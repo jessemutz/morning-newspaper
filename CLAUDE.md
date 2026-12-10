@@ -76,7 +76,8 @@ Kindle running KOReader with a custom plugin, a small HTTP server, a local LLM. 
    dropping; "Behind the book" checks the article only) and fetched pages under 120 words, `paywalled()` rejects
    paid-only previews (Substack `"audience":"only_paid"`, JSON-LD `isAccessibleForFree: false`, <1000 words), so a queued
    spare takes the slot; stored items get the error-page check only: podcast notes are short), build
-   `editions/<edition_title> YYYY-MM-DD.epub` (series "Morning Paper YYYY", index MM.DD via `edition_series()`), record `seen.jsonl`, clear queue, prune editions.
+   `editions/<edition_title> YYYY-MM-DD.epub` (series "Morning Paper YYYY", index MM.DD via `edition_series()`), record `seen.jsonl`, clear queue, prune editions (`editions_keep`, which the plugin mirrors on the device),
+   copy the new edition once into `cwa_ingest_dir` (CWA archives it; `cwa_ingested.json` stops same-day rebuild duplicates).
    `requested.txt` (Kindle link-menu requests) is stored first, bypasses the stale filter and is not
    counted in `articles_per_edition`. QR codes: `_epub_qr()` (segno, 1-bit PNG, not the JPEG path);
    `qr_codes` also puts one in every article header.

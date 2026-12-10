@@ -16,3 +16,6 @@ services:
       - /mnt/tank/media/morning-paper/config:/config      # config.json
       - /mnt/tank/media/morning-paper/data:/data          # data_dir
       - /mnt/tank/media/eBooks:/library:ro          # CWA library (metadata.db + app.db), read-only
+      # CWA's ingest folder (the host path mounted at /cwa-book-ingest in the CWA app), read-write:
+      # new editions are copied here so CWA archives them. Set "cwa_ingest_dir": "/ingest".
+      # - /mnt/tank/media/cwa-book-ingest:/ingest

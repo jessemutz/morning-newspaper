@@ -155,8 +155,11 @@ def test_koreader_edition_build(tmp_path):
     (data / "requested.txt").write_text(urls[0] + "\n")  # asked for from the Kindle
     (data / f"weather-{datetime.now().date().isoformat()}.json").write_text(
         json.dumps({"name": "Colorado Springs", "line": "HIGH 45° · LOW 22° · SUNNY", "alerts": ["Winter Storm Warning"]}))
+    ingest = tmp_path / "ingest"
+    ingest.mkdir()
     (tmp_path / "c.json").write_text(json.dumps({"data_dir": str(data), "delivery": "koreader",
-                                                 "lead_image_avoid_faces": False, "articles_per_edition": 1}))
+                                                 "lead_image_avoid_faces": False, "articles_per_edition": 1,
+                                                 "cwa_ingest_dir": str(ingest)}))
     r = subprocess.run([sys.executable, str(SCRIPTS / "kobo-digest-build.py")], capture_output=True, text=True,
                        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "KOBO_PAPER_CONFIG": str(tmp_path / "c.json")})
     assert r.returncode == 0, r.stdout + r.stderr
@@ -169,6 +172,15 @@ def test_koreader_edition_build(tmp_path):
     assert len((data / "seen.jsonl").read_text().splitlines()) == 2
     assert (data / "queue.txt").read_text() == ""
     assert (data / "requested.txt").read_text() == ""
+    # a copy went to CWA's ingest folder, once: a same-day rebuild does not send it again
+    assert [p.name for p in ingest.iterdir()] == [eds[0].name]
+    (ingest / eds[0].name).unlink()  # CWA consumed it
+    (data / "queue.txt").write_text("\n".join(urls[1:]) + "\n")
+    (data / "seen.jsonl").write_text("")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "kobo-digest-build.py")], capture_output=True, text=True,
+                       env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "KOBO_PAPER_CONFIG": str(tmp_path / "c.json")})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert list(ingest.iterdir()) == []
 
 
 def test_quotes_must_be_verbatim(env):
