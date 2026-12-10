@@ -23,7 +23,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from kobo_config import CFG, DATA_DIR
+from kobo_config import CFG, DATA_DIR, is_edition
 
 READING = DATA_DIR / "reading"
 STATE = READING / "state.json"
@@ -104,9 +104,8 @@ def currently_reading(days: int = 30, now: "datetime | None" = None) -> list[dic
     now = now or datetime.now(timezone.utc)
     cutoff = now.timestamp() - days * 86400
     out = []
-    paper = CFG["edition_title"].lower()
     for md5, b in load_state().items():
-        if (b.get("title") or "").lower().startswith(paper):
+        if is_edition(b.get("title") or "", b.get("series") or ""):
             continue  # the paper's own editions are not books you are reading
         if not is_book(b):
             continue
@@ -159,12 +158,17 @@ def library_books(library: "str | None" = None) -> list[dict]:
     rows = c.execute(
         """SELECT b.id, b.title, b.path, d.name, d.format,
                   (SELECT group_concat(a.name, ', ') FROM authors a
-                   JOIN books_authors_link l ON l.author = a.id WHERE l.book = b.id)
+                   JOIN books_authors_link l ON l.author = a.id WHERE l.book = b.id),
+                  (SELECT s.name FROM series s JOIN books_series_link l ON l.series = s.id WHERE l.book = b.id),
+                  (SELECT group_concat(t.name, '|') FROM tags t
+                   JOIN books_tags_link l ON l.tag = t.id WHERE l.book = b.id)
            FROM books b JOIN data d ON d.book = b.id
            WHERE d.format IN ('EPUB', 'KEPUB')""").fetchall()
     c.close()
     out = []
-    for bid, title, rel, name, fmt, authors in rows:
+    for bid, title, rel, name, fmt, authors, series, tags in rows:
+        if is_edition(title or "", series or "", (tags or "").split("|")):
+            continue  # archived editions of the paper
         ext = ".kepub" if fmt == "KEPUB" else ".epub"
         p = lib / rel / f"{name}{ext}"
         if p.exists():

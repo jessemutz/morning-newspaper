@@ -38,7 +38,7 @@ import trafilatura
 from trafilatura.utils import decode_file
 from ebooklib import epub
 
-from kobo_config import CFG, DATA_DIR, editions_newest_first
+from kobo_config import CFG, DATA_DIR, EDITION_TAG, editions_newest_first
 from lang import not_english
 
 BASE = DATA_DIR
@@ -898,6 +898,7 @@ def build_epub(articles: list[dict]) -> None:
     book.add_author(BOOK_AUTHOR)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     book.add_metadata("DC", "description", f"Saved articles digest. Refreshed {stamp}.")
+    book.add_metadata("DC", "subject", EDITION_TAG)  # marks it as an edition once it is in CWA
     series, index = edition_series()
     book.add_metadata(None, "meta", "", {"name": "calibre:series", "content": series})
     book.add_metadata(None, "meta", "", {"name": "calibre:series_index", "content": index})

@@ -132,6 +132,22 @@ CFG = load()
 DATA_DIR = Path(CFG["data_dir"]).expanduser()
 
 
+EDITION_TAG = "Morning Paper edition"  # dc:subject of every edition; CWA imports it as a tag
+
+
+def is_edition(title: str, series: str = "", tags=()) -> bool:
+    """True for the paper's own editions (in KOReader's history or, archived via
+    cwa_ingest_dir, in the library): never a book to recap, recommend or reread.
+    By the marker tag, a "<name> YYYY" series, or a title starting with the paper's names."""
+    if EDITION_TAG.lower() in {str(t).lower() for t in tags or ()}:
+        return True
+    names = {n.strip().lower() for n in (CFG.get("edition_title"), CFG.get("paper_title"), "Morning Paper") if n and n.strip()}
+    low, ser = (title or "").strip().lower(), (series or "").strip().lower()
+    if any(ser == n or (ser.startswith(n + " ") and ser[len(n) + 1:].isdigit()) for n in names):
+        return True
+    return any(low.startswith(n) for n in names) or low == str(CFG.get("book_title") or "").lower()
+
+
 def editions_newest_first(folder: Path) -> list[Path]:
     """Edition EPUBs newest first, by the YYYY-MM-DD in the name (not the whole name: a changed
     edition_title would otherwise sort today's edition last and prune it)."""

@@ -74,6 +74,23 @@ def test_currently_reading_skips_non_books(env):
     assert [b["title"] for b in ks.currently_reading()] == ["Advent"]
 
 
+def test_editions_are_never_books(env, tmp_path):
+    kc = env("kobo_config")
+    kc.CFG["edition_title"] = "The Daily Owl"
+    assert kc.is_edition("The Daily Owl \u2014 Dec 10, 2026")
+    assert kc.is_edition("Morning Paper 2026-11-25")              # an older edition name
+    assert kc.is_edition("Anything", series="The Daily Owl 2026")  # CWA kept the series
+    assert kc.is_edition("Renamed in CWA", tags=["Fantasy", "Morning Paper edition"])
+    assert not kc.is_edition("The Owl Service", series="Owls")
+    ks = env("koreader_state")
+    t = int(datetime.now(timezone.utc).timestamp())
+    ks.record_snapshot({"books": [
+        {"md5": "a", "title": "Advent", "percent": 0.3, "updated": t, "file": "/mnt/us/documents/Books/Advent.epub"},
+        {"md5": "p", "title": "Morning Paper \u2014 Dec 9, 2026", "percent": 0.4, "updated": t,
+         "file": "/mnt/us/documents/Morning Paper/Morning Paper 2026-12-09.epub"}]})
+    assert [b["title"] for b in ks.currently_reading()] == ["Advent"]
+
+
 def test_slice_text_stops_before_position(env):
     bc = env("book_companion")
     text = "\n\n".join(f"Paragraph {i} " + "x" * 90 for i in range(100))
@@ -167,6 +184,8 @@ def test_koreader_edition_build(tmp_path):
     assert len(eds) == 1
     with zipfile.ZipFile(eds[0]) as z:
         assert "EPUB/frontpage.xhtml" in z.namelist()
+        opf = next(z.read(n).decode() for n in z.namelist() if n.endswith(".opf"))
+        assert "Morning Paper edition</dc:subject>" in opf  # CWA imports it as a tag
         assert any(n.startswith("EPUB/img/qr_") and n.endswith(".png") for n in z.namelist())
     # the requested article does not count against articles_per_edition (1)
     assert len((data / "seen.jsonl").read_text().splitlines()) == 2

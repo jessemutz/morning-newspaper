@@ -30,7 +30,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kobo_config import CFG, DATA_DIR  # noqa: E402
+from kobo_config import CFG, DATA_DIR, is_edition  # noqa: E402
 import koreader_state as ks  # noqa: E402
 import llm  # noqa: E402
 from book_companion import author_bio  # noqa: E402
@@ -86,10 +86,9 @@ def library() -> list[dict]:
                (SELECT text FROM comments WHERE book = b.id)
         FROM books b""").fetchall()
     c.close()
-    paper = CFG["edition_title"].lower()
     out = []
     for bid, title, rel, has_cover, idx, pub, authors, series, tags, desc in rows:
-        if not title or title.lower().startswith(paper) or title == "Read Later":
+        if not title or is_edition(title, series or "", (tags or "").split("|")):
             continue
         year = (pub or "")[:4]
         out.append({
