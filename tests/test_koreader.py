@@ -485,3 +485,21 @@ def test_editions_sorted_by_date_not_title(tmp_path):
     names = [p.name for p in editions_newest_first(tmp_path)]
     assert names[0] == "Morning Paper 2026-12-04.epub"
     assert names[-1] == "The Mutzebaugh Times 2026-12-02.epub"
+
+
+def test_cover_and_front_page_share_the_lead_photo(tmp_path, monkeypatch):
+    import importlib.util
+    (tmp_path / "config.json").write_text(json.dumps({"data_dir": str(tmp_path / "data")}))
+    monkeypatch.setenv("KOBO_PAPER_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    spec = importlib.util.spec_from_file_location("kdb", SCRIPTS / "kobo-digest-build.py")
+    b = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(b)
+    monkeypatch.setattr(b, "_has_prominent_face", lambda url: url == "face.jpg")
+    monkeypatch.setattr(b, "_photo_score", lambda url: 50.0)
+    book = {"title": "Your reading", "image": "cover.jpg", "pin_top": True}
+    face = {"title": "Interview", "image": "face.jpg"}
+    news = {"title": "Bridge opens", "image": "bridge.jpg"}
+    # edition order puts the companion page first; the lead is still the news photo
+    assert b._lead_article([book, face, news]) is news
+    assert b._lead_article([book, face]) is book  # only a book cover left: use it

@@ -482,6 +482,15 @@ def _pick_lead_image(candidates: list[dict]) -> "dict | None":
     return best or (candidates[0] if candidates else None)
 
 
+def _lead_article(articles: list[dict]) -> "dict | None":
+    """The front-page lead photo story, shared by the cover and page 1 so they always match.
+    News photos first (most recent wins), a pinned page (the book cover on the reading
+    companion) only if nothing else has one; no prominent faces; prefer real photos."""
+    imgs = sorted((a for a in articles if a.get("image")), key=lambda a: bool(a.get("pin_top")))
+    ff = [a for a in imgs if not _has_prominent_face(a.get("image"))]
+    return next((a for a in ff if _photo_score(a.get("image")) > 30), None) or (ff[0] if ff else None)
+
+
 def generate_cover(articles: list[dict]) -> "Path | None":
     """Render a daily NYT-style front page ('the paper') as the EPUB
     cover: blackletter masthead, tagline, dateline with today's date, a real
@@ -523,12 +532,7 @@ def generate_cover(articles: list[dict]) -> "Path | None":
         y += 30
         d.line([(M, y), (W - M, y)], fill=black, width=1)
         y += 26
-        # article photos first; a book cover (companion page) only if nothing else has one
-        imgs = sorted((a for a in articles if a.get("image")), key=lambda a: bool(a.get("pin_top")))
-        # the cover lead follows the same face-free rule
-        _ff = [a for a in imgs if not _has_prominent_face(a.get("image"))]
-        lead_art = (next((a for a in _ff if _photo_score(a.get("image")) > 30), None)
-                    or (_ff[0] if _ff else None))
+        lead_art = _lead_article(articles)  # same pick as the front page's lead
         lead = _download_image(lead_art["image"]) if lead_art else None
         if lead:
             bw, bh = W - 2 * M, int((W - 2 * M) * 0.52)
@@ -657,9 +661,7 @@ def build_front_page(book, articles: list[dict]):
     # run text-only in the roundup. Still lean recent (articles are date-desc).
     facefree = [a for a in articles if a.get("image") and not _has_prominent_face(a.get("image"))]
     ff_ids = {id(a) for a in facefree}
-    lead = (next((a for a in facefree if _photo_score(a.get("image")) > 30), None)
-            or (facefree[0] if facefree else None)
-            or (articles[0] if articles else None))
+    lead = _lead_article(articles) or (articles[0] if articles else None)  # = the cover's photo
     lead_photo_ok = bool(lead) and id(lead) in ff_ids   # never render a face photo as lead
     rest = [a for a in articles if a is not lead]
     secondary = [a for a in rest if id(a) in ff_ids][:2]
