@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Runs llama-server at login and restarts it if it exits, listening on the LAN.
-     Edit HOME paths, the --host address and LLAMA_API_KEY before loading.
-     Skip this if you already start llama-server another way. -->
+<!-- Daily 05:06: runs ~/bin/morning-llm.sh, which starts llama-server on the LAN, keeps the Mac
+     awake for an hour (caffeinate) so the 05:15 TrueNAS run can use it, then stops it.
+     Pair with: sudo pmset repeat wakeorpoweron MTWRFSU 05:05:00
+     Install:   cp deploy/mac/morning-llm.sh ~/bin/ && chmod +x ~/bin/morning-llm.sh
+                cp this file to ~/Library/LaunchAgents/, set LLAMA_API_KEY (or delete it if your
+                start script sets the key), then launchctl bootstrap gui/$(id -u) <that file>.
+     Run a window now: launchctl kickstart gui/$(id -u)/com.morningpaper.llama-server -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.morningpaper.llama-server</string>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string><string>-lc</string>
-    <string>exec "$HOME/bin/start-llama-server.sh" --host 0.0.0.0</string>
+    <string>exec "$HOME/bin/morning-llm.sh"</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -17,8 +21,7 @@
     <!-- launchd's PATH lacks Homebrew; llama-server lives in /opt/homebrew/bin -->
     <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>6</integer></dict>
   <key>StandardOutPath</key><string>/tmp/llama-server.log</string>
   <key>StandardErrorPath</key><string>/tmp/llama-server.log</string>
 </dict>

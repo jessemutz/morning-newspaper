@@ -49,9 +49,22 @@ waits a day. The next day's companion covers both days.
 2. **SearXNG (fallback search).** Install the TrueNAS app and add `json` to `search.formats` in
    its `settings.yml`.
 3. **Mac LLM.** `~/bin/start-llama-server.sh --host 0.0.0.0` with `LLAMA_API_KEY` set. (Or bind to
-   the Mac's Tailscale IP.) To wake the Mac for the run:
-   `sudo pmset repeat wakeorpoweron MTWRFSU 05:05:00`, then load `deploy/mac/*.plist` into
-   `~/Library/LaunchAgents` (llama-server at login, and `caffeinate` from 05:06 to 06:06).
+   the Mac's Tailscale IP.) To have it up only for the morning run, use `deploy/mac/`: at 05:06
+   `morning-llm.sh` starts llama-server, keeps the Mac awake for an hour with `caffeinate` (built into
+   macOS, `/usr/bin/caffeinate`), then stops the server. `pmset` wakes the Mac at 05:05.
+   ```sh
+   cp deploy/mac/morning-llm.sh ~/bin/ && chmod +x ~/bin/morning-llm.sh
+   cp deploy/mac/com.morningpaper.llama-server.plist ~/Library/LaunchAgents/   # then edit it
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.morningpaper.llama-server.plist
+   sudo pmset repeat wakeorpoweron MTWRFSU 05:05:00     # check with: pmset -g sched
+   launchctl kickstart gui/$(id -u)/com.morningpaper.llama-server   # run a one-hour window now
+   ```
+   Notes: launchd uses its own PATH (no Homebrew, no pyenv), so helper scripts run with
+   `/usr/bin/python3`. If your start script hardcodes `LLAMA_API_KEY`, drop the key from the plist.
+   A server you start by hand is left running (the window's own server just fails to bind the port).
+   LaunchAgents only run while you are logged in: after a reboot, log in (or enable auto-login).
+   Reserve the Mac's IP in DHCP, since the NAS config points at it. Check
+   `curl -H "Authorization: Bearer $KEY" http://<mac-ip>:1234/v1/models`.
 4. **Pipeline on TrueNAS.** Clone this repo onto a dataset. Copy `config.example.json` to
    `<config dataset>/config.json` and edit it. Edit the paths in `deploy/truenas/docker-compose.yml`
    and install it ("Install via YAML"), with `PAPER_TOKEN`, `LLAMA_API_KEY` and `KAGI_API_KEY` set.

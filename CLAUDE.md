@@ -135,8 +135,8 @@ Models are configured per task in `llm_models` (`rank`, `write`). `llm.available
 - Tests: `.venv/bin/python -m pytest -q` (no network/LLM). `tests/test_koreader.py` uses an `env`
   fixture that re-imports modules against a temp data_dir.
 - Deploy: `deploy/truenas/` (Dockerfile + supercronic crontab 05:15 + compose with server and
-  scheduler services, library mounted read-only), `deploy/mac/` (llama-server LaunchAgent,
-  05:06 caffeinate; pair with `sudo pmset repeat wakeorpoweron MTWRFSU 05:05:00`).
+  scheduler services, library mounted read-only), `deploy/mac/` (LaunchAgent runs `morning-llm.sh` at
+  05:06: llama-server + caffeinate for 1 h, then stops the server; pair with `sudo pmset repeat wakeorpoweron MTWRFSU 05:05:00`).
   Inside Docker, `.local` hostnames usually don't resolve: use IPs.
 
 ## Ideas queued by the owner (not built)
